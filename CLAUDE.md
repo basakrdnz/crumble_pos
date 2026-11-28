@@ -269,6 +269,7 @@ Kaynak repo kökündeki `crumble_menu_seed.csv` (Google Doc `Crumble_Menu_Kasim2
   - Telefon: bildirime dokununca ya da uygulama açıkken gelince `app/help/[id].tsx` (kırmızı tam ekran, "Kim geliyor?" Nalan/Başak/Sevinç geliyor, Kapat; cevaplanınca yeşil "Başak geliyor"). Bugün'de son 15 dk'daki çağrı kırmızı/yeşil kart. İsimler sabit `HELP_NAMES` (`lib/data.ts`), kişi bazlı giriş yok (herkes aynı ortak hesabı).
   - Ses (kullanıcı: alarm değil, farklı ama sakin): `assets/sounds/yardim.wav`, 3,2 sn, üç notalı yumuşak çan iki kez (`scripts/yardim-sound.mjs` üretir), `app.json` → `expo-notifications` `sounds`. **Yeni iOS derlemesi ister.** iPhone sessizdeyken çalmaz (Critical Alerts Apple izni ister, alınmadı); "Zamana duyarlı" entitlement'ı da eklenmedi (derlemeyi riske atmamak için), alan şimdilik etkisiz. Android'e bildirim zaten yok (FCM).
   - E2E: `e2e/yardim.e2e.ts` (fakeSupabase artık dönen değeri olan RPC'lerin sonucunu 200 ile verir).
+  - **Dikkat (2026-11-28):** repoda `SUPABASE_DB_URL` secret'ı yok, "Supabase migration" işi "nothing applied" uyarısıyla yeşil geçiyor. 0017 (ve büyük ihtimalle 0016) canlıya otomatik uygulanmadı; kullanıcıya SQL Editor'de 0016 (tekrar çalıştırılabilir) ve 0017 verildi. Telefon `help_calls` yokken Bugün'ü bozmaz (`loadRecentHelpCall` null döner) ve `help_calls` canlı kanalda değil (eksik tablo tüm Realtime kanalını düşürür).
 - Henüz yapılmayanlar: `supabase/seed`.
 
 ## Kafe bilgisayarına kurulum (Windows, kullanıcının o bilgisayardaki Claude oturumuyla)
