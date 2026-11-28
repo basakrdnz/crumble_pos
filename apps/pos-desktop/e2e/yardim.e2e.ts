@@ -127,6 +127,7 @@ describe.skipIf(!bin || !existsSync(CHROMIUM))('Yardım çağrısı (kasa + tele
     await phone.getByTestId('today-help').filter({ hasText: 'Kasada yardım lazım' }).waitFor({ timeout: 20_000 });
     await phone.getByTestId('today-help').click();
     await phone.getByText('Kim geliyor?').waitFor();
+    await phone.waitForTimeout(800); // the full-screen modal slides in
     await snap(phone, 'yardim-telefon');
     await phone.getByTestId('help-Başak').click();
     await phone.getByText('Başak geliyor').first().waitFor();
