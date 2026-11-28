@@ -210,7 +210,10 @@ export async function loadHelpCall(id: string): Promise<HelpCall | null> {
   return (data?.[0] as HelpCall | undefined) ?? null;
 }
 
-/** The latest call of the last 15 minutes, answered or not. */
+/**
+ * The latest call of the last 15 minutes, answered or not. Never fails Bugün:
+ * without the table (migration 0017 not applied yet) it is just no call.
+ */
 export async function loadRecentHelpCall(now = Date.now()): Promise<HelpCall | null> {
   const { data, error } = await supabase
     .from('help_calls')
@@ -218,7 +221,7 @@ export async function loadRecentHelpCall(now = Date.now()): Promise<HelpCall | n
     .gt('created_at', new Date(now - HELP_SHOWN_MS).toISOString())
     .order('created_at', { ascending: false })
     .limit(1);
-  if (error) throw new Error(error.message);
+  if (error) return null;
   return (data?.[0] as HelpCall | undefined) ?? null;
 }
 
