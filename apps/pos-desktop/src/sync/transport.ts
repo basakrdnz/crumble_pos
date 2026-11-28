@@ -44,6 +44,20 @@ export interface CloudReader {
   readAll(table: SyncedTable): Promise<Record<string, unknown>[]>;
 }
 
+/** Yardım çağrısı (2026-11-28, supabase migration 0017): who answered a call, if anyone. */
+export interface HelpCallStatus {
+  id: string;
+  created_at: string;
+  responder: string | null;
+  responded_at: string | null;
+}
+
+/** Help calls go straight to the cloud, never through the outbox (a late call is useless). */
+export interface HelpChannel {
+  callHelp(id: string): Promise<void>;
+  readHelpCall(id: string): Promise<HelpCallStatus | null>;
+}
+
 /**
  * Catalog changes made on the phone (2026-10-30): products changed after
  * `since` and the phone's catalog_changes rows created after `since`.

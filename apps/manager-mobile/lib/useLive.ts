@@ -11,7 +11,7 @@ import { AppState } from 'react-native';
 import { requireSession, supabase } from './supabase';
 
 const POLL_MS = Number(process.env.EXPO_PUBLIC_POLL_MS) || 15_000;
-const LIVE_TABLES = ['tabs', 'tab_items', 'payments', 'refunds', 'shifts', 'device_status', 'tab_requests'];
+const LIVE_TABLES = ['tabs', 'tab_items', 'payments', 'refunds', 'shifts', 'device_status', 'tab_requests', 'help_calls'];
 
 export function useLive<T>(load: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T>();

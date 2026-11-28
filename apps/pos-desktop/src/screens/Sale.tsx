@@ -3,6 +3,7 @@ import { formatTL } from '@crumble/shared';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { HelpButton } from '../components/HelpButton';
 import { PromptDialog } from '../components/PromptDialog';
 import { useToast } from '../components/Toast';
 import { useAction, useApiData, useCatalogVersion, useTabsVersion } from '../components/useApi';
@@ -64,6 +65,7 @@ export function Sale({ shift, onShiftChange }: { shift: Shift | null; onShiftCha
     <>
       <TabWorkspace
         title="Hızlı satış"
+        tools={<HelpButton />}
         detail={detail}
         setDetail={(d) => {
           setDetail(d);

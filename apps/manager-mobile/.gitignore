@@ -40,4 +40,5 @@ yarn-error.*
 /ios
 /android
 dist-e2e/
+dist-e2e-yardim/
 dist-store/

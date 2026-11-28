@@ -3,14 +3,25 @@
 // URL, key and email are stored; the password is used to sign in and then
 // forgotten. The Supabase session is kept in settings, encrypted when the OS
 // offers it (Electron safeStorage / Windows DPAPI).
+import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Context } from '../db/database';
 import type { SyncService } from './service';
 import { restoreFromCloud, type RestoreResult } from './restore';
 import { type CloudShift, openConflict, reopenConflict } from './shiftGuard';
 import { type CloudConfig, createCloudClient, type KeyValueStorage, signInDevice, supabaseTransport } from './supabase';
+import { type HelpCallStatus, SyncError } from './transport';
 
 const CONFIG_KEY = 'cloud_config';
+
+/** Rejects with an offline SyncError when the promise takes longer than `ms`. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SyncError('Zaman aşımı', true)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 const AUTH_PREFIX = 'supabase_auth:';
 
 export interface SecretBox {
@@ -150,6 +161,33 @@ export class CloudManager {
     const shifts = await this.cloudShifts();
     const conflict = shifts && reopenConflict(shifts, shift, this.localShiftIds());
     if (conflict) throw new Error(conflict);
+  }
+
+  /**
+   * Yardım çağrısı (2026-11-28): straight to the cloud, not the outbox. Throws
+   * a message for the cashier when it does not get there in time; the POS then
+   * shows "Gönderilemedi" and the cashier phones instead. Retrying with the
+   * same id never sends a second push.
+   */
+  async callHelp(id: string = randomUUID()): Promise<string> {
+    if (!this.client) throw new Error('Bulut bağlantısı kurulmamış, yardım çağrılamıyor.');
+    try {
+      await withTimeout(supabaseTransport(this.client).callHelp(id), 8000);
+    } catch (e) {
+      const offline = e instanceof SyncError ? e.offline : true;
+      throw new Error(offline ? 'Yardım çağrısı gönderilemedi: internet yok.' : `Yardım çağrısı gönderilemedi: ${(e as Error).message}`);
+    }
+    return id;
+  }
+
+  /** Who answered the call; null while there is no connection or the cloud does not answer. */
+  async helpCall(id: string): Promise<HelpCallStatus | null> {
+    if (!this.client) return null;
+    try {
+      return await withTimeout(supabaseTransport(this.client).readHelpCall(id), 5000);
+    } catch {
+      return null;
+    }
   }
 
   async restore(allowOpenShift = false): Promise<RestoreResult> {

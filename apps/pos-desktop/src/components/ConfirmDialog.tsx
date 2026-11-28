@@ -7,12 +7,15 @@ export function ConfirmDialog({
   title,
   text,
   confirmLabel,
+  danger,
   onConfirm,
   onClose,
 }: {
   title: string;
   text?: string;
   confirmLabel: string;
+  /** Red confirm button (yardım çağrısı). */
+  danger?: boolean;
   onConfirm(): void;
   onClose(): void;
 }) {
@@ -31,7 +34,7 @@ export function ConfirmDialog({
           <button type="button" className="btn" autoFocus onClick={onClose}>
             Vazgeç
           </button>
-          <button type="button" className="btn primary" onClick={onConfirm}>
+          <button type="button" className={danger ? 'btn danger solid' : 'btn primary'} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

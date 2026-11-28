@@ -468,4 +468,54 @@ select pg_temp.expect_error($$select public.tab_request('70000000-0000-0000-0000
 select pg_temp.expect_count($$select count(*) from public.tab_requests$$, 0, 'stranger sees no requests');
 rollback;
 
+-- ===== Yardım çağrısı (migration 0017) =====
+begin;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000a001"}', true);
+select pg_temp.expect_ok($$select public.set_push_token('ExponentPushToken[nalan]', true)$$, 'phone 1 registers');
+select pg_temp.expect_ok($$select public.set_push_token('ExponentPushToken[basak]', true)$$, 'phone 2 registers');
+select pg_temp.expect_error($$select public.help_call('80000000-0000-0000-0000-000000000001')$$, 'partner cannot call for help');
+
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000d001","app_metadata":{"role":"device"}}', true);
+select pg_temp.expect_ok($$select public.help_call('80000000-0000-0000-0000-000000000001')$$, 'POS calls for help');
+select pg_temp.expect_ok($$select public.help_call('80000000-0000-0000-0000-000000000001')$$, 'a retried call is harmless');
+select pg_temp.expect_ok($$select public.help_call('80000000-0000-0000-0000-000000000002')$$, 'a second call the same day');
+select pg_temp.expect_count($$select count(*) from public.help_calls where responder is null$$, 2, 'POS reads its calls');
+select pg_temp.expect_error($$select public.help_respond('80000000-0000-0000-0000-000000000001', 'Başak')$$, 'POS cannot answer');
+select pg_temp.expect_error($$update public.help_calls set responder = 'Nalan', responded_at = now()$$, 'no direct writes');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Kasada yardım lazım'$$, 2, 'one push per call');
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Kasada yardım lazım'
+  and jsonb_array_length(body) = 2 and body->0->>'sound' = 'yardim.wav' and body->1->>'sound' = 'yardim.wav'
+  and body->0->>'interruptionLevel' = 'time-sensitive' and body->0->'data'->>'type' = 'help_call'$$, 2, 'help push has its own sound');
+select pg_temp.expect_count($$select count(*) from public.push_log where kind = 'help_call'$$, 2, 'help calls logged, not once a day');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000a001"}', true);
+select pg_temp.expect_error($$select public.help_respond('80000000-0000-0000-0000-000000000001', 'Ali')$$, 'unknown name');
+select pg_temp.expect_error($$select public.help_respond('80000000-0000-0000-0000-000000000009', 'Başak')$$, 'unknown call');
+select pg_temp.expect_count($$select count(*) from public.help_calls h
+  where public.help_respond('80000000-0000-0000-0000-000000000001', 'Başak', 'ExponentPushToken[basak]') = 'Başak'
+  and h.id = '80000000-0000-0000-0000-000000000001'$$, 1, 'Başak answers');
+select pg_temp.expect_count($$select count(*) from public.help_calls h
+  where public.help_respond('80000000-0000-0000-0000-000000000001', 'Nalan', 'ExponentPushToken[nalan]') = 'Başak'
+  and h.id = '80000000-0000-0000-0000-000000000001'$$, 1, 'a later answer gets the first one');
+select pg_temp.expect_count($$select count(*) from public.help_calls where responder = 'Başak' and responded_at is not null$$, 1, 'answer stored');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Başak geliyor'$$, 1, 'one "geliyor" push');
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Başak geliyor'
+  and jsonb_array_length(body) = 1 and body->0->>'to' = 'ExponentPushToken[nalan]' and body->0->>'sound' = 'default'$$, 1,
+  'the answering phone is left out, the others get a plain push');
+select pg_temp.expect_error($$update public.help_calls set responder = 'Nalan'
+  where id = '80000000-0000-0000-0000-000000000001'$$, 'answer is frozen, for the owner too');
+select pg_temp.expect_error($$delete from public.help_calls$$, 'help calls are not deleted');
+select pg_temp.expect_error($$truncate public.help_calls$$, 'help calls are not truncated');
+
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000e001"}', true);
+select pg_temp.expect_error($$select public.help_respond('80000000-0000-0000-0000-000000000002', 'Sevinç')$$, 'stranger cannot answer');
+select pg_temp.expect_count($$select count(*) from public.help_calls$$, 0, 'stranger sees no calls');
+rollback;
+
 \echo 'ALL DATABASE TESTS PASSED'

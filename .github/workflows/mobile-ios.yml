@@ -1,6 +1,8 @@
-# Builds the manager app (Crumble Yönetim) for iPhone on Expo's servers (EAS)
-# and, when asked, sends it to TestFlight. Started by hand: Actions ->
-# "Yönetim iPhone (TestFlight)" -> Run workflow.
+# Builds the manager app (Crumble Yönetim) for iPhone and sends it to
+# TestFlight. A merge to main that touches the app runs it on GitHub's Mac
+# (`eas build --local`, job ios-github-mac); by hand: Actions ->
+# "Yönetim iPhone (TestFlight)" -> Run workflow, where "GitHub'ın Mac'inde
+# derle" off (or "İlk sefer") builds on Expo's servers instead (job ios).
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions):
 #   EXPO_TOKEN     expo.dev -> Account settings -> Access tokens
@@ -21,9 +23,13 @@ on:
         type: boolean
         default: true
       setup_credentials:
-        description: "İlk sefer: Apple imza sertifikasını ve profilini oluştur"
+        description: "İlk sefer: Apple imza sertifikasını ve profilini oluştur (Expo sunucusunda derler)"
         type: boolean
         default: false
+      on_github_mac:
+        description: "GitHub'ın Mac'inde derle (Expo'nun aylık derleme hakkını harcamaz)"
+        type: boolean
+        default: true
   # A merge that changes the phone app builds and sends it to TestFlight by
   # itself (Claude's GitHub app may not start workflows by hand).
   push:
@@ -39,7 +45,85 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 2026-11-28: Expo's free monthly iOS builds ran out (renewed on the 1st), so
+  # builds run on GitHub's own Mac with `eas build --local` (free for this
+  # public repo, not counted by Expo). The signing certificate and profile
+  # still come from EAS (EXPO_TOKEN); upload with the App Store Connect key.
+  ios-github-mac:
+    if: github.event_name == 'push' || (inputs.on_github_mac && !inputs.setup_credentials)
+    runs-on: macos-26
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: apps/manager-mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        working-directory: .
+        run: pnpm install --frozen-lockfile --filter "@crumble/manager-mobile..."
+
+      - name: Typecheck
+        working-directory: .
+        run: pnpm --filter "@crumble/manager-mobile..." typecheck
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          pod --version
+          fastlane --version | tail -n 1 || gem install fastlane --no-document
+
+      - name: Build on this Mac
+        run: eas build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/crumble.ipa"
+        env:
+          EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          EXPO_APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE || 'INDIVIDUAL' }}
+
+      # If the upload below fails, the .ipa can still go up by hand (Transporter).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Crumble-Yonetim-ipa
+          path: ${{ runner.temp }}/crumble.ipa
+          retention-days: 14
+
+      - name: App Store Connect key
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8
+          jq --arg path ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8 --arg id "$ASC_KEY_ID" --arg issuer "$ASC_ISSUER_ID" \
+            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
+            eas.json > "$RUNNER_TEMP/eas.json"
+          mv "$RUNNER_TEMP/eas.json" eas.json
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+
+      # EAS Submit first; Apple's own uploader if that fails.
+      - name: Send to TestFlight
+        if: github.event_name == 'push' || inputs.submit
+        run: |
+          if eas submit --platform ios --profile production --path "$RUNNER_TEMP/crumble.ipa" --non-interactive; then exit 0; fi
+          echo "eas submit failed, trying altool"
+          xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/crumble.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+
   ios:
+    if: github.event_name == 'workflow_dispatch' && (!inputs.on_github_mac || inputs.setup_credentials)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:

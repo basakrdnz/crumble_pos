@@ -20,7 +20,7 @@ import { useCallback } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../components/theme';
 import { Card, Columns, Delta, Fact, Label, LastSync, Screen, StatusCard, useNarrow } from '../../components/ui';
-import { loadCatalog, loadItemsSince, loadOpenShift, loadOpenTabTotals, loadReportData } from '../../lib/data';
+import { loadCatalog, loadItemsSince, loadOpenShift, loadOpenTabTotals, loadRecentHelpCall, loadReportData } from '../../lib/data';
 import { formatDay, formatTime, tabLabel } from '../../lib/format';
 import { useLive } from '../../lib/useLive';
 
@@ -55,14 +55,15 @@ export default function Today() {
     const from = [addDays(today, -7), monthStart(today)].sort()[0]!;
     const now = new Date().toISOString();
     const since = new Date(Date.parse(now) - BUSY_WINDOW_MINUTES * 60_000).toISOString();
-    const [report, open, catalog, openShift, recent] = await Promise.all([
+    const [report, open, catalog, openShift, recent, help] = await Promise.all([
       loadReportData(from, today),
       loadOpenTabTotals(),
       loadCatalog(),
       loadOpenShift(),
       loadItemsSince(since),
+      loadRecentHelpCall(Date.parse(now)),
     ]);
-    return { today, report, open, catalog, openShift, recent, now };
+    return { today, report, open, catalog, openShift, recent, help, now };
   });
 
   if (!data) return <Screen title="Bugün" refreshing={refreshing} onRefresh={() => void reload()} error={error}>{null}</Screen>;
@@ -144,6 +145,20 @@ export default function Today() {
 
   return (
     <Screen hero={hero} refreshing={refreshing} onRefresh={() => void reload()} error={error}>
+      {data.help && (
+        // Yardım çağrısı (2026-11-28): also here, in case the push was missed.
+        <Pressable
+          style={[s.help, data.help.responder ? s.helpDone : null]}
+          onPress={() => router.push(`/help/${data.help!.id}`)}
+          accessibilityRole="button"
+          testID="today-help"
+        >
+          <Text style={s.helpTitle}>{data.help.responder ? `${data.help.responder} geliyor` : 'Kasada yardım lazım'}</Text>
+          <Text style={s.helpSub}>
+            Çağrı {formatTime(data.help.created_at)} · {data.help.responder ? 'cevaplandı' : 'kim geliyor? dokun ve seç'}
+          </Text>
+        </Pressable>
+      )}
       <Card>
         <Label>
           Saat saat · bugün{hasAvg ? ` ve bu ayın ${WEEKDAY_LONG[weekday]} ortalaması` : ''}
@@ -185,6 +200,10 @@ export default function Today() {
 }
 
 const s = StyleSheet.create({
+  help: { backgroundColor: colors.danger, borderRadius: 16, padding: 16, marginBottom: 12 },
+  helpDone: { backgroundColor: colors.accent },
+  helpTitle: { fontFamily: fonts.heavy, fontSize: 18, color: '#FFFFFF' },
+  helpSub: { marginTop: 4, fontFamily: fonts.semibold, fontSize: 14, color: 'rgba(255,255,255,0.88)' },
   hero: { backgroundColor: colors.forest, paddingHorizontal: 20, paddingBottom: 22, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brand: { fontFamily: fonts.brand, color: '#fff', fontSize: 14, letterSpacing: 2.5 },
