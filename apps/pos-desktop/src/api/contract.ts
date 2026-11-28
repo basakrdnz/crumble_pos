@@ -11,6 +11,7 @@ import type { PartialRefund, RefundInfo, SaleRow } from '../db/refunds';
 import type { BackupFile } from '../maintenance/backup';
 import type { CloudInfo, ConnectInput } from '../sync/cloud';
 import type { RestoreResult } from '../sync/restore';
+import type { HelpCallStatus } from '../sync/transport';
 import type { SyncStatus } from '../sync/service';
 import type { CloseShiftInput, CloseShiftResult, ItemPatch, NewTab, OpenTabSummary, PaymentPart, PayResult, TabDetail } from '../db/sales';
 
@@ -105,6 +106,12 @@ export interface PosApi {
   isLocalEmpty(): boolean;
   /** Refuses while the cloud has an open shift unless allowOpenShift (the old POS will not be used again). */
   restoreFromCloud(allowOpenShift?: boolean): Promise<RestoreResult>;
+
+  // Yardım çağrısı (2026-11-28)
+  /** Sends the call straight to the cloud; returns its id (pass it again to retry). Throws when it cannot. */
+  callHelp(id?: string): Promise<string>;
+  /** Who answered; null while the cloud does not answer. */
+  getHelpCall(id: string): Promise<HelpCallStatus | null>;
 
   // Maintenance (Faz 7)
   listBackups(): BackupFile[];

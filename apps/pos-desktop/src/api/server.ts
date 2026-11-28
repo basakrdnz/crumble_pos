@@ -156,6 +156,8 @@ export function createApi(ctx: Context, deps?: CloudDeps, maintenance?: Maintena
     disconnectCloud: () => need().cloud.disconnect(),
     isLocalEmpty: () => isLocalEmpty(ctx),
     restoreFromCloud: (allowOpenShift) => need().cloud.restore(allowOpenShift),
+    callHelp: (id) => need().cloud.callHelp(id),
+    getHelpCall: (id) => need().cloud.helpCall(id),
 
     listBackups: () => listBackups(care().backupDir),
     backupNow: () => backupNow(ctx.db, care().backupDir),

@@ -32,7 +32,8 @@
       [
         "expo-notifications",
         {
-          "mode": "production"
+          "mode": "production",
+          "sounds": ["./assets/sounds/yardim.wav"]
         }
       ]
     ],

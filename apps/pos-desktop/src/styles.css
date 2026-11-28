@@ -312,6 +312,33 @@ kbd {
 .cart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 16px 18px 10px; }
 .cart-head strong { display: block; font-size: 20px; font-weight: 800; }
 .cart-head .muted { font-size: 12px; font-weight: 700; }
+
+/* Yardım çağır (2026-11-28): red outline, far from the pay buttons. */
+.help { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+.help-btn {
+  height: 40px; padding: 0 14px 0 11px; border-radius: var(--r-btn); border: 1.5px solid var(--danger);
+  background: var(--surface); color: var(--danger); font: inherit; font-size: 14px; font-weight: 800;
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer; white-space: nowrap;
+}
+.help-btn:hover:not(:disabled) { background: var(--danger-bg); }
+.help-btn:disabled { border-color: var(--line); background: var(--grey-bg); color: var(--grey-ink); cursor: default; }
+.help-btn.failed { background: var(--danger); color: #fff; }
+.help-btn.failed:hover { background: var(--danger); filter: brightness(0.94); }
+.help-state {
+  height: 40px; padding: 0 14px 0 11px; border-radius: var(--r-btn); font-size: 13px; font-weight: 800;
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+}
+.help-state.sent { background: var(--danger-bg); color: var(--danger); }
+.help-state.sent::before {
+  content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--danger);
+  animation: help-pulse 1.6s ease-in-out infinite;
+}
+.help-state.coming { background: var(--sel-bg); color: var(--primary); }
+.help-again { border: 0; background: none; padding: 0; color: var(--danger); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; text-decoration: underline; }
+@keyframes help-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(176, 58, 46, 0.25); }
+  50% { box-shadow: 0 0 0 6px rgba(176, 58, 46, 0.08); }
+}
 .cart-day { display: flex; align-items: center; gap: 8px; margin: 8px 4px 2px; color: var(--muted); font-size: 12px; font-weight: 800; }
 .cart-day::before, .cart-day::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .cart-day::before { flex: 0 0 10px; }

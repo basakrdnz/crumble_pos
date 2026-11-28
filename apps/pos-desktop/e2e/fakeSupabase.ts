@@ -41,9 +41,11 @@ const claimsOf = (header: string | undefined): Claims | null => {
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const READABLE = new Set([
   'categories', 'products', 'floor_plans', 'tables', 'shifts', 'tabs', 'tab_items', 'payments', 'refunds',
-  'catalog_changes', 'partners', 'device_status', 'tab_requests',
+  'catalog_changes', 'partners', 'device_status', 'tab_requests', 'help_calls',
 ]);
-const RPCS = new Set(['menu_set_price', 'menu_add_product', 'menu_delete_product', 'tab_request', 'tab_request_result']);
+const RPCS = new Set([
+  'menu_set_price', 'menu_add_product', 'menu_delete_product', 'tab_request', 'tab_request_result', 'help_call', 'help_respond',
+]);
 const OPS: Record<string, string> = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' };
 
 function ident(name: string): string {
@@ -143,14 +145,16 @@ export function fakeSupabase(pool: pg.Pool, port: number, users: { device: strin
             if (req.method !== 'POST' || !RPCS.has(table)) return send(404, { message: 'unknown function' });
             const args = JSON.parse(body || '{}') as Record<string, unknown>;
             const names = Object.keys(args).map(ident);
-            const sql = `select public.${table}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')})`;
+            const sql = `select public.${table}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')})::text as result`;
             await client.query('begin');
             try {
               await client.query('set local role authenticated');
               await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
-              await client.query(sql, Object.values(args));
+              const result = await client.query(sql, Object.values(args));
               await client.query('commit');
-              return send(204);
+              // A function that returns something (help_respond) answers with it, a void one with 204.
+              const value = (result.rows[0] as { result: string | null } | undefined)?.result;
+              return value ? send(200, value) : send(204);
             } catch (e) {
               await client.query('rollback');
               throw e;

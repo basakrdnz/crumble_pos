@@ -130,7 +130,7 @@ export async function loadChanges(limit = 300): Promise<CatalogChange[]> {
 /** A sent push (push_log). Marker rows (ay rekoru also counts as ortalama) have an empty body. */
 export interface SentPush {
   id: number;
-  kind: 'day_open' | 'day_end' | 'above_average' | 'month_record';
+  kind: 'day_open' | 'day_end' | 'above_average' | 'month_record' | 'help_call' | 'help_coming';
   title: string;
   body: string;
   recipients: number;
@@ -186,6 +186,48 @@ export const addMenuProduct = (id: string, categoryId: string, name: string, pri
   rpc('menu_add_product', { p_id: id, p_category: categoryId, p_name: name, p_price: price });
 
 export const deleteMenuProduct = (productId: string) => rpc('menu_delete_product', { p_product: productId });
+
+// ---------------------------------------------------------------------------
+// Yardım çağrısı (2026-11-28): the POS calls for help, the phones get a push
+// with their own sound, one picks who is coming
+// (supabase/migrations/20261128000017_help_calls.sql).
+// ---------------------------------------------------------------------------
+
+export const HELP_NAMES = ['Nalan', 'Başak', 'Sevinç'] as const;
+/** A call (or its answer) is shown on Bugün for this long. */
+export const HELP_SHOWN_MS = 15 * 60_000;
+
+export interface HelpCall {
+  id: string;
+  created_at: string;
+  responder: string | null;
+  responded_at: string | null;
+}
+
+export async function loadHelpCall(id: string): Promise<HelpCall | null> {
+  const { data, error } = await supabase.from('help_calls').select('*').eq('id', id).limit(1);
+  if (error) throw new Error(error.message);
+  return (data?.[0] as HelpCall | undefined) ?? null;
+}
+
+/** The latest call of the last 15 minutes, answered or not. */
+export async function loadRecentHelpCall(now = Date.now()): Promise<HelpCall | null> {
+  const { data, error } = await supabase
+    .from('help_calls')
+    .select('*')
+    .gt('created_at', new Date(now - HELP_SHOWN_MS).toISOString())
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return (data?.[0] as HelpCall | undefined) ?? null;
+}
+
+/** "Başak geliyor"; returns who is coming (someone may have answered first). */
+export async function respondHelp(id: string, name: string, token: string | null): Promise<string> {
+  const { data, error } = await supabase.rpc('help_respond', { p_id: id, p_name: name, p_token: token });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
 
 // ---------------------------------------------------------------------------
 // Açık hesaplar telefondan (2026-11-04): the phone reads open tabs in detail and

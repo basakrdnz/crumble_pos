@@ -7,7 +7,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { Login } from '../components/Login';
 import { colors, fonts } from '../components/theme';
 import { AuthProvider, useAuth } from '../lib/auth';
-import { syncPushAfterSignIn } from '../lib/push';
+import { syncPushAfterSignIn, useHelpNotificationRoute } from '../lib/push';
 
 function Gate() {
   const { session, loading } = useAuth();
@@ -15,6 +15,7 @@ function Gate() {
   useEffect(() => {
     if (userId) void syncPushAfterSignIn();
   }, [userId]);
+  useHelpNotificationRoute(!!userId);
   if (loading) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
@@ -41,6 +42,7 @@ function Gate() {
       <Stack.Screen name="open-tabs" options={{ title: 'Açık hesaplar' }} />
       <Stack.Screen name="tab/[id]" options={{ title: 'Açık hesap' }} />
       <Stack.Screen name="settings" options={{ title: 'Ayarlar' }} />
+      <Stack.Screen name="help/[id]" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
     </Stack>
   );
 }

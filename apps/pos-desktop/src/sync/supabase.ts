@@ -4,7 +4,17 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { SyncedTable } from '../db/database';
 import type { TabRequest, TabRequestChannel } from './requests';
-import { type CatalogPuller, type CloudReader, type CloudShiftReader, type DeviceHeartbeat, type PushMode, SyncError, type SyncTransport } from './transport';
+import {
+  type CatalogPuller,
+  type CloudReader,
+  type CloudShiftReader,
+  type DeviceHeartbeat,
+  type HelpCallStatus,
+  type HelpChannel,
+  type PushMode,
+  SyncError,
+  type SyncTransport,
+} from './transport';
 
 export interface CloudConfig {
   url: string;
@@ -43,7 +53,9 @@ export async function signInDevice(client: SupabaseClient, email: string, passwo
   }
 }
 
-export function supabaseTransport(client: SupabaseClient): SyncTransport & CloudReader & CatalogPuller & CloudShiftReader & TabRequestChannel {
+export function supabaseTransport(
+  client: SupabaseClient,
+): SyncTransport & CloudReader & CatalogPuller & CloudShiftReader & TabRequestChannel & HelpChannel {
   const since = async (table: string, column: string, value: string, filter?: [string, string]) => {
     let query = client.from(table).select('*').gt(column, value);
     if (filter) query = query.eq(filter[0], filter[1]);
@@ -82,6 +94,22 @@ export function supabaseTransport(client: SupabaseClient): SyncTransport & Cloud
       const { error: rpcError } = await client.rpc('tab_request_result', { p_id: id, p_ok: ok, p_error: error ?? null });
       const syncError = asSyncError(rpcError);
       if (syncError) throw syncError;
+    },
+    async callHelp(id: string) {
+      let response;
+      try {
+        response = await client.rpc('help_call', { p_id: id });
+      } catch (e) {
+        throw new SyncError(e instanceof Error ? e.message : String(e), true);
+      }
+      const syncError = asSyncError(response.error ? { ...response.error, status: response.status || undefined } : null);
+      if (syncError) throw syncError;
+    },
+    async readHelpCall(id: string) {
+      const { data, error } = await client.from('help_calls').select('id, created_at, responder, responded_at').eq('id', id).limit(1);
+      const syncError = asSyncError(error);
+      if (syncError) throw syncError;
+      return ((data ?? [])[0] as HelpCallStatus | undefined) ?? null;
     },
     async readShifts() {
       const { data, error } = await client.from('shifts').select('id, opened_at, closed_at').order('opened_at', { ascending: false }).limit(50);
