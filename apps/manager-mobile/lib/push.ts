@@ -55,6 +55,10 @@ export async function setPush(enabled: boolean): Promise<{ enabled: boolean; err
     const { error } = await supabase.rpc('set_push_token', { p_token: token, p_enabled: enabled });
     if (error) throw new Error(error.message);
     await AsyncStorage.setItem(NOTIFY_KEY, enabled ? '1' : '0');
+    // A new token starts with help calls on: carry this phone's choice over.
+    if (enabled && !(await helpPreference())) {
+      await supabase.rpc('set_help_push', { p_token: token, p_enabled: false });
+    }
     return { enabled };
   } catch (e) {
     return { enabled: !enabled, error: `Bildirim ayarlanamadı: ${e instanceof Error ? e.message : String(e)}` };
@@ -65,6 +69,35 @@ export async function setPush(enabled: boolean): Promise<{ enabled: boolean; err
 export async function syncPushAfterSignIn(): Promise<void> {
   if (!pushSupported || !(await pushPreference())) return;
   await setPush(true);
+}
+
+// Yardım çağrıları bu telefonda (2026-11-30, kullanıcı): someone who is not
+// one of Nalan, Başak, Sevinç turns them off; the other notifications stay.
+const HELP_KEY = 'crumble.helpCalls';
+
+export async function helpPreference(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(HELP_KEY)) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** Turns help calls on or off for this phone. Kept on the phone too, so a new token keeps it. */
+export async function setHelpPush(enabled: boolean): Promise<{ enabled: boolean; error?: string }> {
+  await AsyncStorage.setItem(HELP_KEY, enabled ? '1' : '0');
+  if (!pushSupported) return { enabled };
+  try {
+    const token = await pushToken(false);
+    // No token yet (notifications off): the choice is applied when they are turned on.
+    if (!token || !(await pushPreference())) return { enabled };
+    const { error } = await supabase.rpc('set_help_push', { p_token: token, p_enabled: enabled });
+    if (error) throw new Error(error.message);
+    return { enabled };
+  } catch (e) {
+    await AsyncStorage.setItem(HELP_KEY, enabled ? '0' : '1');
+    return { enabled: !enabled, error: `Ayarlanamadı: ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 /** This phone's token without asking for permission (left out of the "geliyor" push), or null. */

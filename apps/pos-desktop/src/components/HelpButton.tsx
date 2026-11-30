@@ -20,8 +20,6 @@ export type HelpState =
   | { kind: 'coming'; id: string; name: string; at: number }
   | { kind: 'failed'; id?: string; error: string };
 
-/** "Tekrar çağır" only after this long without an answer. */
-export const RECALL_AFTER_MS = 2 * 60_000;
 /** A call nobody answered, and "X geliyor", go back to the plain button after this. */
 export const HELP_SHOWN_MS = 15 * 60_000;
 const POLL_MS = 3000;
@@ -80,8 +78,6 @@ async function poll() {
     schedule(() => set({ kind: 'idle' }), Math.max(0, at + HELP_SHOWN_MS - Date.now()));
     return;
   }
-  // Rerender once "Tekrar çağır" becomes available.
-  set({ ...current });
   schedule(() => void poll(), POLL_MS);
 }
 
@@ -150,21 +146,25 @@ export function HelpButton() {
         <span className="help-state sent" data-testid="help-state">
           Yardım çağrıldı · {hhmm(help.at)}
         </span>
-        {Date.now() - help.at >= RECALL_AFTER_MS && (
-          <button type="button" className="help-again" onClick={() => setAsking(true)}>
-            Tekrar çağır
-          </button>
-        )}
+        {/* Nobody answered: call again right away (kullanıcı 2026-11-30, no automatic repeat). */}
+        <button type="button" className="help-again" onClick={() => setAsking(true)}>
+          Tekrar çağır
+        </button>
       </>
     );
   } else if (help.kind === 'coming') {
     body = (
-      <span className="help-state coming" data-testid="help-state">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5 12l5 5 9-10" />
-        </svg>
-        {help.name} geliyor · {hhmm(help.at)}
-      </span>
+      <>
+        <span className="help-state coming" data-testid="help-state">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 12l5 5 9-10" />
+          </svg>
+          {help.name} geliyor · {hhmm(help.at)}
+        </span>
+        <button type="button" className="help-again" onClick={() => setAsking(true)}>
+          Tekrar çağır
+        </button>
+      </>
     );
   } else if (help.kind === 'failed') {
     body = (

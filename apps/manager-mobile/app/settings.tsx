@@ -3,7 +3,7 @@ import { Pressable, Switch, Text, View } from 'react-native';
 import { colors } from '../components/theme';
 import { Card, Row, Screen, styles } from '../components/ui';
 import { useAuth } from '../lib/auth';
-import { pushPreference, pushSupported, setPush } from '../lib/push';
+import { helpPreference, pushPreference, pushSupported, setHelpPush, setPush } from '../lib/push';
 
 /** Ayarlar (plan §6.7): sign out, notifications. */
 export default function Settings() {
@@ -11,9 +11,19 @@ export default function Settings() {
   const [notify, setNotify] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [help, setHelp] = useState(true);
   useEffect(() => {
     void pushPreference().then((on) => setNotify(pushSupported && on));
+    void helpPreference().then(setHelp);
   }, []);
+  const toggleHelp = async (on: boolean) => {
+    setBusy(true);
+    setMessage(null);
+    const result = await setHelpPush(on);
+    setHelp(result.enabled);
+    setMessage(result.error ?? null);
+    setBusy(false);
+  };
   const toggle = async (on: boolean) => {
     setBusy(true);
     setMessage(null);
@@ -32,6 +42,13 @@ export default function Settings() {
             <Text style={styles.rowSub}>Gün açıldı, gün sonu, ortalamanın üstü ve ayın rekoru. Her biri günde en çok bir kez.</Text>
           </View>
           <Switch value={notify} disabled={busy || !pushSupported} onValueChange={(v) => void toggle(v)} accessibilityLabel="Bildirimler" />
+        </View>
+        <View style={[styles.row, { justifyContent: 'space-between' }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rowLeft}>Yardım çağrıları</Text>
+            <Text style={styles.rowSub}>Kasadan yardım çağrılınca bu telefon kesik bip sesiyle çalar ve "Kim geliyor?" sorulur. Kafede çalışmayanlar kapatabilir.</Text>
+          </View>
+          <Switch value={help} disabled={busy} onValueChange={(v) => void toggleHelp(v)} accessibilityLabel="Yardım çağrıları" testID="help-switch" />
         </View>
         {message && <Text style={[styles.rowSub, { color: colors.danger }]}>{message}</Text>}
       </Card>
