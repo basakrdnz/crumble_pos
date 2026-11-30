@@ -22,6 +22,7 @@ import { colors, fonts } from '../../components/theme';
 import { Card, Columns, Delta, Fact, Label, LastSync, Screen, StatusCard, useNarrow } from '../../components/ui';
 import { loadCatalog, loadItemsSince, loadOpenShift, loadOpenTabTotals, loadRecentHelpCall, loadReportData } from '../../lib/data';
 import { formatDay, formatTime, tabLabel } from '../../lib/format';
+import { helpPreference } from '../../lib/push';
 import { useLive } from '../../lib/useLive';
 
 const WEEKDAY_LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -61,7 +62,8 @@ export default function Today() {
       loadCatalog(),
       loadOpenShift(),
       loadItemsSince(since),
-      loadRecentHelpCall(Date.parse(now)),
+      // Not on a phone that turned help calls off (Ayarlar).
+      helpPreference().then((on) => (on ? loadRecentHelpCall(Date.parse(now)) : null)),
     ]);
     return { today, report, open, catalog, openShift, recent, help, now };
   });

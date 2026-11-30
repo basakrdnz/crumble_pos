@@ -512,6 +512,31 @@ select pg_temp.expect_error($$update public.help_calls set responder = 'Nalan'
 select pg_temp.expect_error($$delete from public.help_calls$$, 'help calls are not deleted');
 select pg_temp.expect_error($$truncate public.help_calls$$, 'help calls are not truncated');
 
+-- A phone that turned help calls off (migration 0018) gets no help push, but
+-- still the other notifications.
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000a001"}', true);
+select pg_temp.expect_ok($$select public.set_push_token('ExponentPushToken[anne]', true)$$, 'third phone registers');
+select pg_temp.expect_ok($$select public.set_help_push('ExponentPushToken[anne]', false)$$, 'third phone turns help calls off');
+select pg_temp.expect_error($$select public.set_help_push('ExponentPushToken[yok]', false)$$, 'unknown phone');
+select pg_temp.expect_ok($$select public.set_push_token('ExponentPushToken[anne]', true)$$, 'registering again keeps the choice');
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000d001","app_metadata":{"role":"device"}}', true);
+select pg_temp.expect_error($$select public.set_help_push('ExponentPushToken[nalan]', false)$$, 'POS cannot change a phone');
+select pg_temp.expect_ok($$select public.help_call('80000000-0000-0000-0000-000000000004')$$, 'a call after the choice');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->'data'->>'id' = '80000000-0000-0000-0000-000000000004'
+  and jsonb_array_length(body) = 2 and not body @> '[{"to": "ExponentPushToken[anne]"}]'$$, 1, 'help call skips the phone that turned it off');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000a001"}', true);
+select pg_temp.expect_count($$select count(*) from (select public.help_respond('80000000-0000-0000-0000-000000000004', 'Sevinç', 'ExponentPushToken[nalan]')) x$$, 1, 'Sevinç answers');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Sevinç geliyor'
+  and jsonb_array_length(body) = 1 and body->0->>'to' = 'ExponentPushToken[basak]'$$, 1, '"geliyor" skips it too');
+select pg_temp.expect_ok($$select private.push('day_open', '2030-01-01', 'Gün açıldı', 'test')$$, 'other notifications still go');
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Gün açıldı'
+  and body @> '[{"to": "ExponentPushToken[anne]"}]'$$, 1, 'the phone still gets the day notifications');
+
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000e001"}', true);
 select pg_temp.expect_error($$select public.help_respond('80000000-0000-0000-0000-000000000002', 'Sevinç')$$, 'stranger cannot answer');

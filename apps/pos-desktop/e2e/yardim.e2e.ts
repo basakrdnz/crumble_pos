@@ -157,4 +157,24 @@ describe.skipIf(!bin || !existsSync(CHROMIUM))('Yardım çağrısı (kasa + tele
     expect(await answer.json()).toBe('Başak');
     expect(Number((await db.query(`select count(*) as n from net.calls where body->0->>'title' = 'Nalan geliyor'`)).rows[0].n)).toBe(0);
   });
+
+  it('a phone can turn help calls off: no card on Bugün', async () => {
+    await phone.goto(`http://127.0.0.1:${webPort}/settings`);
+    await phone.getByTestId('help-switch').click();
+    await snap(phone, 'yardim-ayar');
+    await phone.goto(`http://127.0.0.1:${webPort}/`);
+    await phone.getByTestId('today-revenue').waitFor({ timeout: 20_000 });
+    await phone.waitForTimeout(1000);
+    expect(await phone.getByTestId('today-help').count()).toBe(0);
+  });
+
+  it('the POS can call again right away (no automatic repeat)', async () => {
+    const { page } = run;
+    await page.getByRole('button', { name: 'Tekrar çağır' }).click();
+    await page.getByRole('button', { name: 'Evet, çağır' }).click();
+    await expect.poll(() => page.getByTestId('help-state').textContent()).toMatch(/^Yardım çağrıldı · \d\d:\d\d$/);
+    await page.getByRole('button', { name: 'Tekrar çağır' }).waitFor();
+    expect(Number((await db.query('select count(*) as n from public.help_calls')).rows[0].n)).toBe(2);
+    expect(Number((await db.query(`select count(*) as n from net.calls where body->0->>'title' = 'Kasada yardım lazım'`)).rows[0].n)).toBe(2);
+  });
 });
