@@ -61,9 +61,29 @@ function createWindow(): BrowserWindow {
       win.show();
     });
   }
-  win.webContents.on('render-process-gone', (_e, details) =>
-    logger.log('error', 'Ekran süreci kapandı', details),
-  );
+  // A window that never got its first paint would stay hidden forever and the
+  // POS would look like it does not open: show it anyway after a while.
+  setTimeout(() => {
+    if (!isSmoke && !win.isDestroyed() && !win.isVisible()) {
+      logger.log('warn', 'Pencere 10 sn içinde hazır olmadı, yine de gösteriliyor');
+      win.maximize();
+      win.show();
+    }
+  }, 10_000);
+  // The screen process died (e.g. after sleep): load it again instead of
+  // leaving a blank window, at most 3 times in 5 minutes.
+  const reloads: number[] = [];
+  win.webContents.on('render-process-gone', (_e, details) => {
+    logger.log('error', 'Ekran süreci kapandı', details);
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    const now = Date.now();
+    while (reloads.length && now - reloads[0]! > 5 * 60_000) reloads.shift();
+    if (reloads.length >= 3) return;
+    reloads.push(now);
+    win.webContents.reload();
+  });
+  win.on('unresponsive', () => logger.log('warn', 'Pencere yanıt vermiyor'));
+  win.on('responsive', () => logger.log('info', 'Pencere yeniden yanıt veriyor'));
 
   if (process.env.ELECTRON_RENDERER_URL) {
     void win.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -95,15 +115,43 @@ async function runSmoke(win: BrowserWindow, sqliteVersion: string): Promise<void
 if (!isSmoke && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // The POS is opened again while this process runs (2026-12-03: "haftada bir
+  // açılmıyor" — the new start quit at once because this one held the lock).
+  // Bring the window back whatever state it is in; with no window at all,
+  // start over cleanly.
   app.on('second-instance', () => {
     const win = BrowserWindow.getAllWindows()[0];
-    if (win) {
-      if (win.isMinimized()) win.restore();
-      win.focus();
+    if (!win || win.isDestroyed()) {
+      logger.log('warn', 'Kasa tekrar açıldı ama pencere yoktu: yeniden başlatılıyor');
+      app.relaunch();
+      app.exit(0);
+      return;
     }
+    if (win.webContents.isCrashed()) win.webContents.reload();
+    if (win.isMinimized()) win.restore();
+    if (!win.isVisible()) {
+      win.maximize();
+      win.show();
+    }
+    win.focus();
+  });
+  app.on('child-process-gone', (_e, details) => {
+    if (details.reason !== 'clean-exit') logger.log('warn', 'Yardımcı süreç kapandı', details);
   });
 
-  void app.whenReady().then(() => {
+  void app.whenReady().then(start).catch((error) => {
+    // Never stay alive without a window: that is what blocked the next start.
+    logger.log('error', 'Kasa açılamadı', error);
+    if (process.env.CRUMBLE_CONFIRM_CLOSE !== '0') {
+      dialog.showErrorBox(
+        'Crumble POS açılamadı',
+        `${error instanceof Error ? error.message : String(error)}\n\nKasayı tekrar açmayı dene. Yine açılmazsa bu mesajın fotoğrafını gönder.`,
+      );
+    }
+    app.exit(1);
+  });
+
+  function start(): void {
     logger.log('info', `Crumble POS ${app.getVersion()} başladı`);
     const db = openDatabase(databasePath());
     const ctx = createContext(db);
@@ -167,7 +215,7 @@ if (!isSmoke && !app.requestSingleInstanceLock()) {
       clearInterval(timer);
       sync.stop();
     });
-  });
+  }
 
   app.on('window-all-closed', () => {
     app.quit();
