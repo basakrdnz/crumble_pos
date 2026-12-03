@@ -7,7 +7,7 @@
 import { sumKurus, type Kurus } from '../money';
 import type { Category, Product, Shift } from '../types';
 import { addDays, type Day, daysBetween, istanbulDay, istanbulHour } from './dates';
-import { periodLines, productReport, type ReportData } from './reports';
+import { periodLines, periodSales, productReport, type ReportData } from './reports';
 
 type SalesData = Pick<ReportData, 'payments'>;
 
@@ -60,10 +60,9 @@ export interface SoFar {
   sales: number;
 }
 
-/** What was paid on `day` up to `minute` (exclusive) in Istanbul time. */
-export function salesSoFar(data: SalesData, day: Day, minute: number): SoFar {
-  const paid = data.payments.filter((p) => istanbulDay(p.paid_at) === day && istanbulMinute(p.paid_at) < minute);
-  return { revenue: sumKurus(paid.map((p) => p.amount)), sales: new Set(paid.map((p) => p.tab_id)).size };
+/** The data of the shifts opened on `day` (rapor günü = the shift's opening day). */
+function dayShifts(data: ReportData, day: Day): ReportData {
+  return { ...data, shifts: data.shifts.filter((s) => istanbulDay(s.opened_at) === day) };
 }
 
 /** Whole-number percent change, null when there is nothing to compare with. */
@@ -80,13 +79,20 @@ export interface SoFarComparison {
   vsLastWeek: number | null;
 }
 
-/** Bugün: today so far vs yesterday and the same weekday last week, up to the same time. */
-export function compareSoFar(data: SalesData, now: string): SoFarComparison {
+/**
+ * Bugün: today vs yesterday and the same weekday last week, up to the same
+ * time. Same rules as the ciro and Raporlar (kullanıcı 2026-12-03: "dün bu
+ * saatte" Raporlar'daki dünle tutmuyordu): a day is its shifts' opening day,
+ * ciro is payments − refunds (periodSales), so a shift running past midnight,
+ * a refund or a payment written to another day's shift count like in Raporlar.
+ */
+export function compareSoFar(data: ReportData, now: string): SoFarComparison {
   const day = istanbulDay(now);
-  const minute = istanbulMinute(now);
-  const today = salesSoFar(data, day, minute + 1);
-  const yesterday = salesSoFar(data, addDays(day, -1), minute + 1);
-  const lastWeek = salesSoFar(data, addDays(day, -7), minute + 1);
+  const at = Date.parse(now);
+  const earlier = (days: number) => new Date(at - days * 86_400_000 + 60_000).toISOString();
+  const today = periodSales(dayShifts(data, day));
+  const yesterday = periodSales(dayShifts(data, addDays(day, -1)), earlier(1));
+  const lastWeek = periodSales(dayShifts(data, addDays(day, -7)), earlier(7));
   return {
     today,
     yesterday,
