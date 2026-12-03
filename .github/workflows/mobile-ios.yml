@@ -85,9 +85,21 @@ jobs:
           pod --version
           fastlane --version | tail -n 1 || gem install fastlane --no-document
 
+      # 2026-12-03: one build failed fetching this package from npm (ETIMEDOUT).
+      # Put it in the npm cache first, with retries, so the build finds it there.
+      - name: Fetch the local build plugin
+        run: |
+          for i in 1 2 3 4; do
+            npm cache add eas-cli-local-build-plugin@latest && exit 0
+            echo "npm fetch failed (try $i), waiting"; sleep 30
+          done
+          exit 1
+
       - name: Build on this Mac
         run: eas build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/crumble.ipa"
         env:
+          npm_config_fetch_retries: '5'
+          npm_config_fetch_retry_maxtimeout: '120000'
           EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPO_APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE || 'INDIVIDUAL' }}
 
