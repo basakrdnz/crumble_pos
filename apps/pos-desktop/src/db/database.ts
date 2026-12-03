@@ -36,7 +36,9 @@ export interface Context {
 }
 
 export function openDatabase(path: string): Db {
-  const db = new Database(path);
+  // Wait a little when the file is briefly locked (backup, antivirus scan)
+  // instead of failing the start (2026-12-03: "haftada bir açılmıyor").
+  const db = new Database(path, { timeout: 10_000 });
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   migrate(db);
