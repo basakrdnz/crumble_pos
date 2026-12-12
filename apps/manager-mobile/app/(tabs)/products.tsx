@@ -41,7 +41,7 @@ function Report() {
         <>
           <Section title="Kategoriler">
             <Bars rows={data.categories.map((c) => ({ label: c.name, value: c.revenue, display: `${c.quantity} · ${formatTL(c.revenue)}` }))} />
-            {data.cartDiscount > 0 && <Row left="Sepet indirimleri" right={`−${formatTL(data.cartDiscount)}`} />}
+            {data.cartDiscount > 0 && <Row left="İndirimler (tutarlara dahil)" right={formatTL(data.cartDiscount)} />}
             <Row left="Toplam" right={formatTL(data.totalRevenue)} testID="products-total" />
           </Section>
           <Section title="Ürünler">
@@ -49,7 +49,7 @@ function Report() {
               <Row
                 key={p.productId}
                 left={p.name}
-                sub={`${p.quantity} adet${p.compQuantity ? ` · ${p.compQuantity} ikram` : ''}`}
+                sub={`${p.quantity} adet${p.discount ? ` · ${formatTL(p.discount)} indirim` : ''}${p.compQuantity ? ` · ${p.compQuantity} ikram` : ''}`}
                 right={formatTL(p.revenue)}
                 testID="product-row"
               />

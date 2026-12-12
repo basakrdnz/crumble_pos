@@ -99,7 +99,7 @@ ${
 }
 <h2>Ürünler</h2><table><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Ciro</th></tr></thead><tbody>${products.products
     .map((p) => row([p.name, String(p.quantity), p.revenue]))
-    .join('')}${products.cartDiscount ? row(['Sepet indirimleri', '', -products.cartDiscount]) : ''}${row(['Toplam', String(products.products.reduce((a, p) => a + p.quantity, 0)), products.totalRevenue], 'total')}</tbody></table>
+    .join('')}${products.cartDiscount ? row(['İndirimler (tutarlara dahil)', '', products.cartDiscount]) : ''}${row(['Toplam', String(products.products.reduce((a, p) => a + p.quantity, 0)), products.totalRevenue], 'total')}</tbody></table>
 <div class="keep"><h2>Kategoriler</h2><table><tbody>${products.categories
     .map((c) => row([`${c.name} · %${Math.round((c.revenue / catTotal) * 100)}`, String(c.quantity), c.revenue]))
     .join('')}</tbody></table></div>
