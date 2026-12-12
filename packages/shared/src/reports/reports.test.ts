@@ -153,16 +153,18 @@ describe('reports', () => {
         { id: 'kahve', name: 'Kahve', sort_order: 0 },
       ],
     );
-    expect(report.products.map((p) => [p.name, p.quantity, p.revenue, p.compQuantity])).toEqual([
-      ['Cafe Latte', 4, 43000 + 19350 + 9000, 0],
-      ['Kaşarlı Tost', 1, 25000, 0],
-      ['Bardak Çay', 0, 0, 1],
+    // Products carry their share of the cart discount (kullanıcı 2026-12-12).
+    expect(report.products.map((p) => [p.name, p.quantity, p.revenue, p.discount, p.compQuantity])).toEqual([
+      ['Cafe Latte', 4, 43000 + 19350 + 9000 - 900, 900, 0],
+      ['Kaşarlı Tost', 1, 25000 - 2500, 2500, 0],
+      ['Bardak Çay', 0, 0, 0, 1],
     ]);
     expect(report.categories.map((c) => [c.name, c.quantity, c.revenue])).toEqual([
-      ['Kahve', 4, 71350],
-      ['Yemek', 1, 25000],
+      ['Kahve', 4, 70450],
+      ['Yemek', 1, 22500],
     ]);
     expect(report.cartDiscount).toBe(3400);
+    // The total is what the tabs paid: products already net of the cart discount.
     expect(report.totalRevenue).toBe(71350 + 25000 - 3400);
   });
 });

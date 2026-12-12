@@ -174,8 +174,14 @@ export interface ProductRow {
   name: string;
   categoryId: string | null;
   quantity: number;
-  /** Σ line totals (after line discounts; cart discounts are reported separately). */
+  /**
+   * What the product brought in: line totals after the line's share of the
+   * cart discount (kullanıcı 2026-12-12: indirimli satışlar ürünlerde
+   * indirimli görünsün; önceden sepet indirimi ayrı kalemdi).
+   */
   revenue: Kurus;
+  /** The cart discount share inside `revenue` (0 when none). */
+  discount: Kurus;
   compQuantity: number;
 }
 
@@ -218,6 +224,7 @@ export function productReport(
         categoryId: product?.category_id ?? null,
         quantity: 0,
         revenue: 0,
+        discount: 0,
         compQuantity: 0,
       };
       rows.set(item.product_id, row);
@@ -225,7 +232,8 @@ export function productReport(
     if (item.is_comp) row.compQuantity += item.quantity;
     else {
       row.quantity += item.quantity;
-      row.revenue += line.lineTotal;
+      row.revenue += line.amount;
+      row.discount += line.lineTotal - line.amount;
     }
   }
 
@@ -250,6 +258,6 @@ export function productReport(
       (a, b) => (order.get(a.categoryId ?? '') ?? 1e9) - (order.get(b.categoryId ?? '') ?? 1e9),
     ),
     cartDiscount,
-    totalRevenue: sumKurus(productList.map((p) => p.revenue)) - cartDiscount,
+    totalRevenue: sumKurus(productList.map((p) => p.revenue)),
   };
 }
