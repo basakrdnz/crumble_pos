@@ -4,6 +4,7 @@
 // counts on the day it is paid, an unpaid open tab in no day yet (kullanıcı
 // 2026-11-23). Products count with their tab, in the shift it was paid.
 import { shiftSummary, type ShiftSummary } from '../calc/shiftSummary';
+import { lineTotals } from '../calc/tab';
 import { type SoldLine, soldLines } from '../calc/sold';
 import { sumKurus, type Kurus } from '../money';
 import type { Category, Payment, Product, Refund, Shift, Tab, TabItem } from '../types';
@@ -259,5 +260,30 @@ export function productReport(
     ),
     cartDiscount,
     totalRevenue: sumKurus(productList.map((p) => p.revenue)),
+  };
+}
+
+export interface Unpaid {
+  /** Σ line totals (before any cart discount), not ciro yet. */
+  amount: Kurus;
+  /** Products (quantities) added. */
+  items: number;
+  /** Open tabs they were added to. */
+  tabs: number;
+}
+
+/**
+ * Bugün (kullanıcı 2026-12-13): what was taken on tabs that are still open
+ * since `since` (today's start). It is not ciro, which counts only what is
+ * paid; it shows next to it so the day's work is visible. Cancelled lines out.
+ */
+export function unpaidSince(openTabs: readonly Pick<Tab, 'id' | 'status'>[], items: readonly TabItem[], since: string): Unpaid {
+  const open = new Set(openTabs.filter((t) => t.status === 'open').map((t) => t.id));
+  const start = Date.parse(since);
+  const lines = items.filter((i) => open.has(i.tab_id) && !i.voided_at && !i.is_comp && Date.parse(i.created_at) >= start);
+  return {
+    amount: sumKurus(lines.map((i) => lineTotals(i).total)),
+    items: lines.reduce((n, i) => n + i.quantity, 0),
+    tabs: new Set(lines.map((i) => i.tab_id)).size,
   };
 }

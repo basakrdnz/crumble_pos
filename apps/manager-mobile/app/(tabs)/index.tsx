@@ -3,6 +3,7 @@ import {
   busyness,
   BUSY_WINDOW_MINUTES,
   compareSoFar,
+  dayBounds,
   formatTL,
   heatmap,
   hourlyRevenue,
@@ -12,6 +13,7 @@ import {
   sumKurus,
   todayIstanbul,
   weekdayIndex,
+  unpaidSince,
   WEEKDAYS_SHORT,
 } from '@crumble/shared';
 import { router, useFocusEffect } from 'expo-router';
@@ -70,7 +72,10 @@ export default function Today() {
 
   if (!data) return <Screen title="Bugün" refreshing={refreshing} onRefresh={() => void reload()} error={error}>{null}</Screen>;
 
-  const { today, report, open, catalog, now } = data;
+  const { today, report, catalog, now } = data;
+  const open = data.open.rows;
+  // Taken today on tabs still open: not ciro until paid (kullanıcı 2026-12-13).
+  const unpaid = unpaidSince(open.map((o) => o.tab), data.open.items, dayBounds(today).start);
   const todayData = onlyDay(report, today);
   const totals = periodTotals(todayData);
   const cmp = compareSoFar(report, now);
@@ -105,6 +110,14 @@ export default function Today() {
       <Text style={[s.heroBig, narrow && { fontSize: 34 }]} testID="today-revenue" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}>
         {formatTL(totals.revenue)}
       </Text>
+      {unpaid.amount > 0 && (
+        // Not in the ciro above: it counts when paid (kullanıcı 2026-12-13).
+        <Pressable onPress={() => router.push('/open-tabs')} accessibilityRole="button" testID="today-unpaid">
+          <Text style={s.unpaid} numberOfLines={2} maxFontSizeMultiplier={1.15}>
+            <Text style={s.unpaidValue}>+{formatTL(unpaid.amount)}</Text> açık hesaplarda · bugün {unpaid.items} ürün, ödenince ciroya girer  ›
+          </Text>
+        </Pressable>
+      )}
       <View style={s.compare}>
         <View style={s.compareRow}>
           <Text style={s.compareLabel}>Dün bu saatte</Text>
@@ -211,6 +224,8 @@ const s = StyleSheet.create({
   brand: { fontFamily: fonts.brand, color: '#fff', fontSize: 14, letterSpacing: 2.5 },
   heroLabel: { marginTop: 16, fontSize: 13, fontFamily: fonts.bold, color: colors.forestMuted },
   heroBig: { fontSize: 42, fontFamily: fonts.heavy, color: '#fff', marginTop: 2 },
+  unpaid: { marginTop: 2, fontSize: 13, fontFamily: fonts.semibold, color: colors.forestMuted },
+  unpaidValue: { fontFamily: fonts.heavy, color: '#fff' },
   // Tasarım D (2026-11-04): the comparisons as a two-row list, larger than the old pills.
   compare: { marginTop: 10, backgroundColor: colors.forestChip, borderRadius: 14, overflow: 'hidden' },
   compareRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },

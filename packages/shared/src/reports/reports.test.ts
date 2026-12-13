@@ -191,3 +191,25 @@ describe('periodStatement (rapor dökümü)', () => {
     expect(s.fileName).toBe('Crumble-rapor-2026-11-02_2026-11-03');
   });
 });
+
+describe('unpaidSince (Bugün: açık hesaplara eklenen, henüz ciro değil)', () => {
+  it('counts today\'s lines on tabs still open, not paid, cancelled or older ones', async () => {
+    const { unpaidSince } = await import('./reports');
+    const base = { created_at: '', updated_at: '', name_snapshot: 'x', product_id: 'p', discount_percent: null, is_comp: false, note: null, voided_at: null, void_reason: null };
+    const line = (id: string, tab: string, at: string, price: number, qty = 1, extra = {}) =>
+      ({ ...base, id, tab_id: tab, created_at: at, list_price: price, unit_price: price, quantity: qty, ...extra }) as TabItem;
+    const tabs = [
+      { id: 'open1', status: 'open' as const },
+      { id: 'open2', status: 'open' as const },
+      { id: 'paid', status: 'paid' as const },
+    ];
+    const items = [
+      line('a', 'open1', '2026-12-13T08:00:00Z', 21500, 2), // today
+      line('b', 'open1', '2026-12-12T15:00:00Z', 9000), // yesterday: not today's
+      line('c', 'open2', '2026-12-13T09:00:00Z', 25000),
+      line('d', 'open2', '2026-12-13T09:05:00Z', 6500, 1, { voided_at: '2026-12-13T09:06:00Z' }), // removed
+      line('e', 'paid', '2026-12-13T07:00:00Z', 11000), // paid: already ciro
+    ];
+    expect(unpaidSince(tabs, items, '2026-12-12T21:00:00Z')).toEqual({ amount: 43000 + 25000, items: 3, tabs: 2 });
+  });
+});

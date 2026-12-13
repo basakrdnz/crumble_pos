@@ -238,6 +238,13 @@ describe.skipIf(!bin || !existsSync(CHROMIUM))('Faz 6: yönetim uygulaması (mob
     await pos.page.locator('[data-line="Kaşarlı Tost"]').waitFor();
     await pos.page.getByRole('button', { name: '← Geri' }).click();
 
+    // Bugün (2026-12-13): taken on an open tab shows under the ciro, not in it.
+    await phone.getByRole('tab', { name: /Bugün/ }).click();
+    const revenueBefore = await phone.getByTestId('today-revenue').textContent();
+    await expect.poll(() => phone.getByTestId('today-unpaid').textContent().catch(() => ''), { timeout: 20_000 }).toContain('+250,00 ₺');
+    expect(await phone.getByTestId('today-unpaid').textContent()).toContain('1 ürün');
+    expect(await phone.getByTestId('today-revenue').textContent()).toBe(revenueBefore);
+
     await phone.getByRole('tab', { name: /Diğer/ }).click();
     await phone.getByText('Açık hesaplar', { exact: true }).click();
     const row = phone.getByTestId('open-tab-row').filter({ hasText: 'Ayşe' });

@@ -72,10 +72,10 @@ export async function loadOpenTabs(): Promise<Tab[]> {
 }
 
 /** Open tabs with their running total (tabs.total is only set at close). */
-export async function loadOpenTabTotals(): Promise<{ tab: Tab; total: number }[]> {
+export async function loadOpenTabTotals(): Promise<{ rows: { tab: Tab; total: number }[]; items: TabItem[] }> {
   const tabs = await loadOpenTabs();
   const items = await byIds<TabItem>('tab_items', 'tab_id', tabs.map((t) => t.id));
-  return tabs.map((tab) => ({ tab, total: tabTotals(items.filter((i) => i.tab_id === tab.id), tab.discount_percent).total }));
+  return { rows: tabs.map((tab) => ({ tab, total: tabTotals(items.filter((i) => i.tab_id === tab.id), tab.discount_percent).total })), items };
 }
 
 /** Lines added since a moment (Bugün's yoğunluk: the last 30 minutes). */
