@@ -4,17 +4,20 @@ import { colors } from '../components/theme';
 import { Card, Row, Screen, styles } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { helpPreference, pushPreference, pushSupported, setHelpPush, setPush } from '../lib/push';
+import { refreshWidget, setWidgetHidePreference, widgetHidePreference, widgetSupported } from '../lib/widget';
 
-/** Ayarlar (plan §6.7): sign out, notifications. */
+/** Ayarlar (plan §6.7): sign out, notifications, the widget's hidden mode. */
 export default function Settings() {
   const { session, signOut } = useAuth();
   const [notify, setNotify] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [help, setHelp] = useState(true);
+  const [hideWidget, setHideWidget] = useState(true);
   useEffect(() => {
     void pushPreference().then((on) => setNotify(pushSupported && on));
     void helpPreference().then(setHelp);
+    void widgetHidePreference().then(setHideWidget);
   }, []);
   const toggleHelp = async (on: boolean) => {
     setBusy(true);
@@ -23,6 +26,11 @@ export default function Settings() {
     setHelp(result.enabled);
     setMessage(result.error ?? null);
     setBusy(false);
+  };
+  const toggleWidget = async (hide: boolean) => {
+    setHideWidget(hide);
+    await setWidgetHidePreference(hide);
+    void refreshWidget().catch(() => undefined);
   };
   const toggle = async (on: boolean) => {
     setBusy(true);
@@ -50,6 +58,15 @@ export default function Settings() {
           </View>
           <Switch value={help} disabled={busy} onValueChange={(v) => void toggleHelp(v)} accessibilityLabel="Yardım çağrıları" testID="help-switch" />
         </View>
+        {widgetSupported && (
+          <View style={[styles.row, { justifyContent: 'space-between' }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLeft}>Widget'ta tutarları gizle</Text>
+              <Text style={styles.rowSub}>Ana ekrandaki Crumble widget'ında ₺ tutarlar yıldızlı başlar, göz düğmesine basınca görünür.</Text>
+            </View>
+            <Switch value={hideWidget} onValueChange={(v) => void toggleWidget(v)} accessibilityLabel="Widget'ta tutarları gizle" />
+          </View>
+        )}
         {message && <Text style={[styles.rowSub, { color: colors.danger }]}>{message}</Text>}
       </Card>
       <Pressable
