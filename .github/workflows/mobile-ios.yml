@@ -95,11 +95,36 @@ jobs:
           done
           exit 1
 
+      - name: App Store Connect key
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8
+          cp ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8 "$RUNNER_TEMP/asc.p8"
+          jq --arg path ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8 --arg id "$ASC_KEY_ID" --arg issuer "$ASC_ISSUER_ID" \
+            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
+            eas.json > "$RUNNER_TEMP/eas.json"
+          mv "$RUNNER_TEMP/eas.json" eas.json
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+
+      # Interactive mode, answered with the defaults ("yes") through a pseudo
+      # terminal, like the ios job below: only then does EAS create missing
+      # signing profiles and add new capabilities to the App IDs (2026-12-15:
+      # the home screen widget is a second target, com.crumble.yonetim.
+      # ExpoWidgetsTarget, with the App Group group.com.crumble.yonetim).
       - name: Build on this Mac
-        run: eas build --platform ios --profile production --local --non-interactive --output "$RUNNER_TEMP/crumble.ipa"
+        run: |
+          (while sleep 2; do echo; done) | env -u CI script -q /dev/null \
+            eas build --platform ios --profile production --local --output "$RUNNER_TEMP/crumble.ipa" || true
+          test -s "$RUNNER_TEMP/crumble.ipa" || { echo "No .ipa: the build failed (see above)"; exit 1; }
         env:
           npm_config_fetch_retries: '5'
           npm_config_fetch_retry_maxtimeout: '120000'
+          EXPO_ASC_API_KEY_PATH: ${{ runner.temp }}/asc.p8
+          EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPO_APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE || 'INDIVIDUAL' }}
 
@@ -109,19 +134,6 @@ jobs:
           name: Crumble-Yonetim-ipa
           path: ${{ runner.temp }}/crumble.ipa
           retention-days: 14
-
-      - name: App Store Connect key
-        run: |
-          mkdir -p ~/.appstoreconnect/private_keys
-          printf '%s' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8
-          jq --arg path ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8 --arg id "$ASC_KEY_ID" --arg issuer "$ASC_ISSUER_ID" \
-            '.submit.production.ios += {ascApiKeyPath: $path, ascApiKeyId: $id, ascApiKeyIssuerId: $issuer}' \
-            eas.json > "$RUNNER_TEMP/eas.json"
-          mv "$RUNNER_TEMP/eas.json" eas.json
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
 
       # EAS Submit first; Apple's own uploader if that fails.
       - name: Send to TestFlight

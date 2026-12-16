@@ -33,7 +33,33 @@
         "expo-notifications",
         {
           "mode": "production",
-          "sounds": ["./assets/sounds/yardim.wav"]
+          "sounds": [
+            "./assets/sounds/yardim.wav"
+          ]
+        }
+      ],
+      "expo-background-task",
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "Crumble",
+              "displayName": "Crumble",
+              "description": "Bugünün cirosu, satışlar ve yoğunluk. Tutarlar göz düğmesiyle açılır.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge",
+                  "accessoryCircular",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ],
+                "initialLayout": "widgets/Crumble.tsx"
+              }
+            }
+          ]
         }
       ]
     ],

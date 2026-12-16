@@ -18,7 +18,7 @@ import {
 } from '@crumble/shared';
 import { router, useFocusEffect } from 'expo-router';
 import { setStatusBarStyle } from 'expo-status-bar';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../components/theme';
 import { Card, Columns, Delta, Fact, Label, LastSync, Screen, StatusCard, useNarrow } from '../../components/ui';
@@ -26,6 +26,7 @@ import { loadCatalog, loadItemsSince, loadOpenShift, loadOpenTabTotals, loadRece
 import { formatDay, formatTime, tabLabel } from '../../lib/format';
 import { helpPreference } from '../../lib/push';
 import { useLive } from '../../lib/useLive';
+import { pushWidget } from '../../lib/widget';
 
 const WEEKDAY_LONG = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
@@ -69,6 +70,10 @@ export default function Today() {
     ]);
     return { today, report, open, catalog, openShift, recent, help, now };
   });
+  // The home screen widget shows the same numbers (2026-12-15).
+  useEffect(() => {
+    if (data) void pushWidget(data);
+  }, [data]);
 
   if (!data) return <Screen title="Bugün" refreshing={refreshing} onRefresh={() => void reload()} error={error}>{null}</Screen>;
 

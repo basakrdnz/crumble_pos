@@ -10,3 +10,4 @@ export * from './reports/analytics';
 export * from './reports/busyness';
 export * from './reports/tabStatement';
 export * from './reports/periodStatement';
+export * from './reports/widget';

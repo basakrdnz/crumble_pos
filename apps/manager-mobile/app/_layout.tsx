@@ -8,12 +8,16 @@ import { Login } from '../components/Login';
 import { colors, fonts } from '../components/theme';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { syncPushAfterSignIn, useHelpNotificationRoute } from '../lib/push';
+import { registerWidgetRefresh } from '../lib/widget';
 
 function Gate() {
   const { session, loading } = useAuth();
   const userId = session?.user.id;
   useEffect(() => {
-    if (userId) void syncPushAfterSignIn();
+    if (userId) {
+      void syncPushAfterSignIn();
+      void registerWidgetRefresh();
+    }
   }, [userId]);
   useHelpNotificationRoute(!!userId);
   if (loading) {
