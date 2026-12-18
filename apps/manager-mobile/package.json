@@ -55,7 +55,13 @@
         "@expo/ui",
         "expo-background-task",
         "expo-task-manager"
-      ]
+      ],
+      "android": {
+        "exclude": [
+          "expo-widgets",
+          "@expo/ui"
+        ]
+      }
     }
   }
 }
