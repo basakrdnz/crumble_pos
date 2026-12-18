@@ -54,7 +54,8 @@
         "expo-widgets",
         "@expo/ui",
         "expo-background-task",
-        "expo-task-manager"
+        "expo-task-manager",
+        "unimodules-app-loader"
       ],
       "android": {
         "exclude": [
