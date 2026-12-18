@@ -66,11 +66,23 @@ jobs:
         if: failure()
         run: |
           id=$(jq -r '.[0].id' "$RUNNER_TEMP/build.json" 2>/dev/null) || exit 0
-          eas build:view "$id" --json > "$RUNNER_TEMP/view.json" || exit 0
+          eas build:view "$id" --json > "$RUNNER_TEMP/view.json" 2>/dev/null || true
+          echo "keys: $(jq -c 'keys' "$RUNNER_TEMP/view.json" 2>/dev/null)"
+          echo "error: $(jq -c '.error' "$RUNNER_TEMP/view.json" 2>/dev/null)"
           : > "$RUNNER_TEMP/eas.log"
-          for u in $(jq -r '.logFiles[]?' "$RUNNER_TEMP/view.json"); do curl -sfL "$u" >> "$RUNNER_TEMP/eas.log" || true; done
+          for u in $(jq -r '(.logFiles // [])[]' "$RUNNER_TEMP/view.json" 2>/dev/null); do
+            echo "log file: $(curl -sL -o "$RUNNER_TEMP/part.log" -w '%{http_code} %{size_download}' "$u")"
+            cat "$RUNNER_TEMP/part.log" >> "$RUNNER_TEMP/eas.log"
+          done
           jq -rR 'fromjson? | select(.phase == "RUN_GRADLEW") | .msg' "$RUNNER_TEMP/eas.log" > "$RUNNER_TEMP/gradle.log" || true
           [ -s "$RUNNER_TEMP/gradle.log" ] || cp "$RUNNER_TEMP/eas.log" "$RUNNER_TEMP/gradle.log"
           grep -nE "What went wrong|FAILURE|error:|e: |Could not|> " "$RUNNER_TEMP/gradle.log" | head -120 || true
           echo "----- last lines -----"
           tail -60 "$RUNNER_TEMP/gradle.log"
+
+      # Same build on this runner (Android SDK is preinstalled), so the whole
+      # Gradle output is in this log; only when the EAS build failed.
+      - name: Local build for diagnosis (failed build)
+        if: failure()
+        run: |
+          eas build --platform android --profile android-apk --local --non-interactive --output "$RUNNER_TEMP/crumble.apk" 2>&1 | tail -400
