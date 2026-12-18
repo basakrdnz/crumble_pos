@@ -146,6 +146,22 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
 
+      # Every TestFlight tester group gets the build (kullanıcı 2026-12-18);
+      # external groups after Apple's Beta App Review.
+      - name: Share with all tester groups
+        if: github.event_name == 'push' || inputs.submit
+        timeout-minutes: 40
+        run: |
+          unzip -o -q "$RUNNER_TEMP/crumble.ipa" 'Payload/*.app/Info.plist' -d "$RUNNER_TEMP/ipa"
+          build=$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP"/ipa/Payload/*.app/Info.plist)
+          set -o pipefail
+          node scripts/testflight-share.mjs "$build" | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_APP_ID: '6829931111'
+
   ios:
     if: github.event_name == 'workflow_dispatch' && (!inputs.on_github_mac || inputs.setup_credentials)
     runs-on: ubuntu-latest
