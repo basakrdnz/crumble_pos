@@ -116,7 +116,7 @@ jobs:
       # ExpoWidgetsTarget, with the App Group group.com.crumble.yonetim).
       - name: Build on this Mac
         run: |
-          (while sleep 2; do echo; done) | env -u CI script -q /dev/null \
+          (while sleep 2; do echo || exit 0; done) | env -u CI script -q /dev/null \
             eas build --platform ios --profile production --local --output "$RUNNER_TEMP/crumble.ipa" || true
           test -s "$RUNNER_TEMP/crumble.ipa" || { echo "No .ipa: the build failed (see above)"; exit 1; }
         env:
@@ -204,7 +204,7 @@ jobs:
           args="--platform ios --profile production --wait ${{ (github.event_name == 'push' || inputs.submit) && '--auto-submit' || '' }}"
           if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.setup_credentials }}" = "true" ]; then
             # One Enter every 2 s (a flood of input would fill the terminal and hang).
-            (while sleep 2; do echo; done) | env -u CI timeout 45m script -qefc "eas build $args" /dev/null
+            (while sleep 2; do echo || exit 0; done) | env -u CI timeout 45m script -qefc "eas build $args" /dev/null
           else
             eas build $args --non-interactive
           fi
