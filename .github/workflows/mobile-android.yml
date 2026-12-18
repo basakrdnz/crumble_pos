@@ -66,7 +66,7 @@ jobs:
         if: failure()
         run: |
           id=$(jq -r '.[0].id' "$RUNNER_TEMP/build.json" 2>/dev/null) || exit 0
-          eas build:view "$id" --json --non-interactive > "$RUNNER_TEMP/view.json" || exit 0
+          eas build:view "$id" --json > "$RUNNER_TEMP/view.json" || exit 0
           : > "$RUNNER_TEMP/eas.log"
           for u in $(jq -r '.logFiles[]?' "$RUNNER_TEMP/view.json"); do curl -sfL "$u" >> "$RUNNER_TEMP/eas.log" || true; done
           jq -rR 'fromjson? | select(.phase == "RUN_GRADLEW") | .msg' "$RUNNER_TEMP/eas.log" > "$RUNNER_TEMP/gradle.log" || true
