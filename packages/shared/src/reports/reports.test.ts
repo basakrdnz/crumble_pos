@@ -189,6 +189,22 @@ describe('periodStatement (rapor dökümü)', () => {
     expect(s.html).toContain('karşılaştıracak veri yok');
     expect(s.html).toContain('2 Kasım Pazartesi');
     expect(s.fileName).toBe('Crumble-rapor-2026-11-02_2026-11-03');
+    expect(s.html).not.toContain('Hesaba yazılan');
+    const withAccount = periodStatement({
+      title: '3 Kasım',
+      prevLabel: null,
+      before: null,
+      cur: d,
+      catalog: { products: [], categories: [] },
+      account: { open: [{ label: 'Masa 5', quantity: 2, amount: 30000 }], later: [{ label: 'Ali', quantity: 1, amount: 5000, paid: '4 Kas' }] },
+      now: '2026-11-03T12:00:00.000Z',
+      from: '2026-11-03',
+      to: '2026-11-03',
+    }).html;
+    expect(withAccount).toContain('Hesaba yazılan, ödenmeyen');
+    expect(withAccount).toContain('Masa 5 · 2 ürün');
+    expect(withAccount).toContain('Ali · 1 ürün · 4 Kas ödendi');
+    expect(withAccount).toContain(formatTL(30000));
   });
 });
 

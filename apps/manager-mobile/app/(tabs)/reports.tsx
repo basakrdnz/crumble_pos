@@ -14,6 +14,7 @@ import {
   istanbulDay,
   type Kurus,
   monthStart,
+  type OnAccount,
   percentChange,
   periodSales,
   periodStatement,
@@ -26,13 +27,14 @@ import {
   WEEKDAYS_SHORT,
   weekStart,
 } from '@crumble/shared';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { colors, heat } from '../../components/theme';
 import { Card, Columns, Empty, HeatGrid, Label, Row, Screen, Section, Segmented, styles } from '../../components/ui';
 import { type DayRange, presetRanges, RangeSheet } from '../../components/RangePicker';
-import { type Catalog, loadCatalog, loadReportData, loadShifts } from '../../lib/data';
+import { type Catalog, loadCatalog, loadOnAccount, loadReportData, loadShifts } from '../../lib/data';
+import { formatShortDay, tabLabel } from '../../lib/format';
 import { sharePdf } from '../../lib/share';
 import { useLive } from '../../lib/useLive';
 
@@ -182,7 +184,8 @@ export default function Reports() {
   const p = periodOf(grain, anchor, today, range);
   const { data, error, refreshing, reload } = useLive(async () => {
     const [cur, prev, catalog] = await Promise.all([loadReportData(p.from, p.to), loadReportData(p.prev.from, p.prev.to), loadCatalog()]);
-    return { cur, prev, catalog };
+    const account = await loadOnAccount(cur.shifts);
+    return { cur, prev, catalog, account };
   }, [grain, anchor, range.from, range.to]);
   const go = (g: Grain, day: Day) => {
     setGrain(g);
@@ -224,7 +227,7 @@ export default function Reports() {
         </Pressable>
         <StepButton label="›" a11y="Sonraki" disabled={!canNext} onPress={() => canNext && move(1)} />
       </View>
-      {data && <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} go={go} />}
+      {data && <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} account={data.account} go={go} />}
       {grain === 'month' && <MonthList current={p.from} onPick={(m) => go('month', m)} />}
       {picking && (
         <RangeSheet
@@ -305,6 +308,7 @@ function Report({
   cur,
   prev,
   catalog,
+  account,
   go,
 }: {
   p: Period;
@@ -312,6 +316,7 @@ function Report({
   cur: ReportData;
   prev: ReportData;
   catalog: Catalog;
+  account: OnAccount;
   go(g: Grain, day: Day): void;
 }) {
   const [allProducts, setAllProducts] = useState(false);
@@ -386,6 +391,8 @@ function Report({
         <Line left="Nakit" right={formatTL(totals.cash)} />
       </Box>
 
+      <OnAccountBox p={p} account={account} catalog={catalog} />
+
       {p.grain === 'day' && <HourChart p={p} cur={cur} prev={prev} hasPrev={hasPrev} />}
       {p.grain === 'week' && <WeekChart p={p} cur={cur} prev={prev} go={go} />}
       {p.grain === 'month' && <MonthChart p={p} cur={cur} go={go} />}
@@ -453,6 +460,15 @@ function Report({
             before: hasPrev ? before : null,
             cur,
             catalog,
+            account: {
+              open: account.open.tabs.map((r) => ({ label: tabLabel(r.tab, catalog.tables), quantity: r.quantity, amount: r.amount })),
+              later: account.later.tabs.map((r) => ({
+                label: tabLabel(r.tab, catalog.tables),
+                quantity: r.quantity,
+                amount: r.amount,
+                paid: r.tab.closed_at ? formatShortDay(istanbulDay(r.tab.closed_at)) : undefined,
+              })),
+            },
             now: new Date().toISOString(),
             from: p.from,
             to: p.to,
@@ -481,6 +497,59 @@ function Report({
       </Pressable>
       {exporting && exporting !== 'busy' && <Text style={styles.error}>Rapor hazırlanamadı: {exporting}</Text>}
     </>
+  );
+}
+
+/**
+ * Kullanıcı 2026-12-18: what was given out on account in this period and is
+ * not in its ciro (tab still open, or paid on a later day).
+ */
+function OnAccountBox({ p, account, catalog }: { p: Period; account: OnAccount; catalog: Catalog }) {
+  const word = p.grain === 'day' || p.from === p.to ? 'gün' : 'dönemde';
+  const total = account.open.amount + account.later.amount;
+  return (
+    <Box
+      title="Hesaba yazılan, ödenmeyen"
+      note={`Bu ${word} hesaplara eklenen ama parası bu ${word === 'gün' ? 'günün' : 'dönemin'} cirosunda olmayan ürünler (sepet indirimi öncesi). Ciroya ödendiği gün girer.`}
+      testID="on-account"
+    >
+      {total === 0 ? (
+        <Empty text={`Bu ${word} hesaba yazılıp ödenmeyen ürün yok.`} />
+      ) : (
+        <>
+          <Line left="Hâlâ açık hesapta" sub={`${account.open.tabs.length} hesap · ${account.open.quantity} ürün`} right={formatTL(account.open.amount)} tone={account.open.amount > 0 ? colors.warn : undefined} />
+          {account.open.tabs.map((r) => (
+            <SubLine key={r.tab.id} left={tabLabel(r.tab, catalog.tables)} sub={`${r.quantity} ürün`} right={formatTL(r.amount)} onPress={() => router.push(`/tab/${r.tab.id}`)} />
+          ))}
+          {account.later.tabs.length > 0 && (
+            <>
+              <Line left="Sonradan ödendi" sub={`${account.later.tabs.length} hesap · ${account.later.quantity} ürün · ödendiği günün cirosunda`} right={formatTL(account.later.amount)} />
+              {account.later.tabs.map((r) => (
+                <SubLine
+                  key={r.tab.id}
+                  left={tabLabel(r.tab, catalog.tables)}
+                  sub={`${r.quantity} ürün · ${r.tab.closed_at ? formatShortDay(istanbulDay(r.tab.closed_at)) : ''} ödendi`}
+                  right={formatTL(r.amount)}
+                  onPress={() => router.push(`/sale/${r.tab.id}`)}
+                />
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </Box>
+  );
+}
+
+function SubLine({ left, sub, right, onPress }: { left: string; sub: string; right: string; onPress(): void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 6, paddingLeft: 12, gap: 8 }}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>{left}</Text>
+        <Text style={styles.rowSub}>{sub}</Text>
+      </View>
+      <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>{right}  ›</Text>
+    </Pressable>
   );
 }
 

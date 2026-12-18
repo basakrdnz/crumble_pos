@@ -11,3 +11,4 @@ export * from './reports/busyness';
 export * from './reports/tabStatement';
 export * from './reports/periodStatement';
 export * from './reports/widget';
+export * from './reports/onAccount';

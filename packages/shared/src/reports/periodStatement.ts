@@ -31,9 +31,19 @@ export interface PeriodStatementInput {
     categories: readonly Pick<Category, 'id' | 'name' | 'sort_order'>[];
   };
   now: string;
+  /** "Hesaba yazılan, ödenmeyen" rows, already labelled (2026-12-18). */
+  account?: { open: AccountRow[]; later: AccountRow[] };
   /** For the file name: the first and last day. */
   from: string;
   to: string;
+}
+
+export interface AccountRow {
+  label: string;
+  quantity: number;
+  amount: Kurus;
+  /** Later-paid tabs: "18 Ara". */
+  paid?: string;
 }
 
 export function periodStatement(input: PeriodStatementInput): { html: string; fileName: string } {
@@ -88,7 +98,7 @@ tr.total td { font-weight:bold; border-top:2px solid #1C2420; border-bottom:0; }
 <div class="box"><div class="l">Hesap başı</div><div class="v">${formatTL(avg)}</div></div>
 </div>
 ${compare}
-<div class="keep"><h2>Kasaya giren para</h2><table><tbody>${row(['Kart', t.card])}${row(['Nakit', t.cash])}</tbody></table></div>
+<div class="keep"><h2>Kasaya giren para</h2><table><tbody>${row(['Kart', t.card])}${row(['Nakit', t.cash])}</tbody></table></div>${accountHtml(input.account, row)}
 ${
   days.length > 1
     ? `<div class="keep"><h2>Gün gün</h2><table><thead><tr><th>Gün</th><th class="n">Satış</th><th class="n">Ciro</th><th class="n">Nakit</th><th class="n">Kart</th></tr></thead><tbody>${dayRows}${row(
@@ -113,3 +123,17 @@ ${
   return { html, fileName };
 }
 
+
+function accountHtml(account: PeriodStatementInput['account'], row: (cells: (string | Kurus)[], cls?: string) => string): string {
+  if (!account || account.open.length + account.later.length === 0) return '';
+  const sum = (rows: AccountRow[]) => rows.reduce((a, r) => a + r.amount, 0);
+  const part = (title: string, rows: AccountRow[]) =>
+    rows.length === 0
+      ? ''
+      : row([`${title} (${rows.length} hesap)`, sum(rows)], 'total') +
+        rows.map((r) => row([`${r.label} · ${r.quantity} ürün${r.paid ? ` · ${r.paid} ödendi` : ''}`, r.amount])).join('');
+  return `<div class="keep"><h2>Hesaba yazılan, ödenmeyen</h2><p class="note">Bu dönemde hesaplara eklenen ama parası bu dönemin cirosunda olmayan ürünler (sepet indirimi öncesi).</p><table><tbody>${part(
+    'Hâlâ açık hesapta',
+    account.open,
+  )}${part('Sonradan ödendi', account.later)}</tbody></table></div>`;
+}

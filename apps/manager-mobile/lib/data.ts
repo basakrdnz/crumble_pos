@@ -8,6 +8,8 @@ import {
   dayBounds,
   type FloorPlan,
   type FloorTable,
+  onAccount,
+  type OnAccount,
   type Payment,
   type Product,
   type Refund,
@@ -65,6 +67,22 @@ export async function loadReportData(from: Day, to: Day): Promise<ReportData> {
   ]);
   const items = await byIds<TabItem>('tab_items', 'tab_id', tabs.map((t) => t.id));
   return { shifts, tabs, items, payments, refunds };
+}
+
+/**
+ * Raporlar' "Hesaba yazılan, ödenmeyen" (2026-12-18): lines added while these
+ * shifts were open, with their tabs (see `onAccount`).
+ */
+export async function loadOnAccount(shifts: readonly Shift[]): Promise<OnAccount> {
+  const now = new Date().toISOString();
+  if (shifts.length === 0) return onAccount([], [], [], now);
+  const start = shifts.reduce((a, s) => (s.opened_at < a ? s.opened_at : a), shifts[0]!.opened_at);
+  const end = shifts.some((s) => !s.closed_at) ? now : shifts.reduce((a, s) => (s.closed_at! > a ? s.closed_at! : a), start);
+  const items = await all<TabItem>(() =>
+    supabase.from('tab_items').select('*').gte('created_at', start).lte('created_at', end).order('created_at').order('id'),
+  );
+  const tabs = await byIds<Tab>('tabs', 'id', [...new Set(items.map((i) => i.tab_id))]);
+  return onAccount(shifts, tabs, items, now);
 }
 
 export async function loadOpenTabs(): Promise<Tab[]> {
