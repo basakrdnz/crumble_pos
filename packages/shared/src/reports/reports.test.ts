@@ -196,12 +196,15 @@ describe('periodStatement (rapor dökümü)', () => {
       before: null,
       cur: d,
       catalog: { products: [], categories: [] },
-      account: { open: [{ label: 'Masa 5', quantity: 2, amount: 30000 }], later: [{ label: 'Ali', quantity: 1, amount: 5000, paid: '4 Kas' }] },
+      account: { open: [{ label: 'Masa 5', quantity: 2, amount: 30000 }], later: [{ label: 'Ali', quantity: 1, amount: 5000, paid: '4 Kas' }], products: [{ productId: 'zz', name: 'Filtre Kahve', quantity: 5 }] },
       now: '2026-11-03T12:00:00.000Z',
       from: '2026-11-03',
       to: '2026-11-03',
     }).html;
-    expect(withAccount).toContain('Hesaba yazılan, ödenmeyen');
+    expect(withAccount).toContain('Ödemesi alınmayan satışlar');
+    expect(withAccount).toContain('Filtre Kahve');
+    expect(withAccount).toContain('+5');
+    expect(withAccount).toContain('ödemesi alınmayanlarla beraber');
     expect(withAccount).toContain('Masa 5 · 2 ürün');
     expect(withAccount).toContain('Ali · 1 ürün · 4 Kas ödendi');
     expect(withAccount).toContain(formatTL(30000));

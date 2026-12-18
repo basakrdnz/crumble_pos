@@ -31,8 +31,8 @@ export interface PeriodStatementInput {
     categories: readonly Pick<Category, 'id' | 'name' | 'sort_order'>[];
   };
   now: string;
-  /** "Hesaba yazılan, ödenmeyen" rows, already labelled (2026-12-18). */
-  account?: { open: AccountRow[]; later: AccountRow[] };
+  /** "Ödemesi alınmayan satışlar" rows, already labelled (2026-12-18). */
+  account?: { open: AccountRow[]; later: AccountRow[]; products?: { productId: string; name: string; quantity: number }[] };
   /** For the file name: the first and last day. */
   from: string;
   to: string;
@@ -52,6 +52,12 @@ export function periodStatement(input: PeriodStatementInput): { html: string; fi
   const days = revenueSeries(input.cur, 'day');
   const products = productReport(input.cur, input.catalog.products, input.catalog.categories);
   const catTotal = Math.max(1, products.categories.reduce((a, c) => a + c.revenue, 0));
+  // Ödemesi alınmayan adetler beside the paid ones (2026-12-18).
+  const unpaid = new Map((input.account?.products ?? []).map((u) => [u.productId, u.quantity]));
+  const productRows = [
+    ...products.products,
+    ...(input.account?.products ?? []).filter((u) => !products.products.some((r) => r.productId === u.productId)).map((u) => ({ productId: u.productId, name: u.name, quantity: 0, revenue: 0 })),
+  ];
 
   let compare = '';
   if (input.prevLabel) {
@@ -107,9 +113,9 @@ ${
       )}</tbody></table></div>`
     : ''
 }
-<h2>Ürünler</h2><table><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Ciro</th></tr></thead><tbody>${products.products
-    .map((p) => row([p.name, String(p.quantity), p.revenue]))
-    .join('')}${products.cartDiscount ? row(['İndirimler (tutarlara dahil)', '', products.cartDiscount]) : ''}${row(['Toplam', String(products.products.reduce((a, p) => a + p.quantity, 0)), products.totalRevenue], 'total')}</tbody></table>
+<h2>Ürünler${unpaid.size ? ', ödemesi alınmayanlarla beraber' : ''}</h2><table><thead><tr><th>Ürün</th><th class="n">Adet</th><th class="n">Ciro</th>${unpaid.size ? '<th class="n">Ödenmedi</th>' : ''}</tr></thead><tbody>${productRows
+    .map((p) => row([p.name, String(p.quantity), p.revenue, ...(unpaid.size ? [unpaid.get(p.productId) ? `+${unpaid.get(p.productId)}` : ''] : [])]))
+    .join('')}${products.cartDiscount ? row(['İndirimler (tutarlara dahil)', '', products.cartDiscount, ...(unpaid.size ? [''] : [])]) : ''}${row(['Toplam', String(products.products.reduce((a, p) => a + p.quantity, 0)), products.totalRevenue, ...(unpaid.size ? [`+${[...unpaid.values()].reduce((a, n) => a + n, 0)}`] : [])], 'total')}</tbody></table>
 <div class="keep"><h2>Kategoriler</h2><table><tbody>${products.categories
     .map((c) => row([`${c.name} · %${Math.round((c.revenue / catTotal) * 100)}`, String(c.quantity), c.revenue]))
     .join('')}</tbody></table></div>
@@ -132,7 +138,7 @@ function accountHtml(account: PeriodStatementInput['account'], row: (cells: (str
       ? ''
       : row([`${title} (${rows.length} hesap)`, sum(rows)], 'total') +
         rows.map((r) => row([`${r.label} · ${r.quantity} ürün${r.paid ? ` · ${r.paid} ödendi` : ''}`, r.amount])).join('');
-  return `<div class="keep"><h2>Hesaba yazılan, ödenmeyen</h2><p class="note">Bu dönemde hesaplara eklenen ama parası bu dönemin cirosunda olmayan ürünler (sepet indirimi öncesi).</p><table><tbody>${part(
+  return `<div class="keep"><h2>Ödemesi alınmayan satışlar</h2><p class="note">Bu dönemde hesaplara eklenen ama parası bu dönemin cirosunda olmayan ürünler (sepet indirimi öncesi).</p><table><tbody>${part(
     'Hâlâ açık hesapta',
     account.open,
   )}${part('Sonradan ödendi', account.later)}</tbody></table></div>`;

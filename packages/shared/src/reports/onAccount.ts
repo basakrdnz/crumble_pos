@@ -19,11 +19,20 @@ export interface OnAccountGroup {
   tabs: OnAccountTab[];
 }
 
+export interface OnAccountProduct {
+  productId: string;
+  name: string;
+  quantity: number;
+  amount: Kurus;
+}
+
 export interface OnAccount {
   /** Tab still open now. */
   open: OnAccountGroup;
   /** Tab paid in a shift outside the period (later, or earlier for an edited past tab). */
   later: OnAccountGroup;
+  /** Both groups together, per product, most first (Raporlar' product list "+5"). */
+  products: OnAccountProduct[];
 }
 
 function group(rows: Map<string, OnAccountTab>): OnAccountGroup {
@@ -44,6 +53,7 @@ export function onAccount(shifts: readonly Shift[], tabs: readonly Tab[], items:
   const byId = new Map(tabs.map((t) => [t.id, t]));
   const open = new Map<string, OnAccountTab>();
   const later = new Map<string, OnAccountTab>();
+  const products = new Map<string, OnAccountProduct>();
   for (const item of items) {
     if (item.voided_at || item.is_comp) continue;
     const at = Date.parse(item.created_at);
@@ -56,6 +66,11 @@ export function onAccount(shifts: readonly Shift[], tabs: readonly Tab[], items:
     row.amount += lineTotals(item).total;
     row.quantity += item.quantity;
     target.set(tab.id, row);
+    const prod = products.get(item.product_id) ?? { productId: item.product_id, name: item.name_snapshot, quantity: 0, amount: 0 };
+    prod.quantity += item.quantity;
+    prod.amount += lineTotals(item).total;
+    products.set(item.product_id, prod);
   }
-  return { open: group(open), later: group(later) };
+  const byProduct = [...products.values()].sort((a, b) => b.quantity - a.quantity || a.name.localeCompare(b.name, 'tr'));
+  return { open: group(open), later: group(later), products: byProduct };
 }

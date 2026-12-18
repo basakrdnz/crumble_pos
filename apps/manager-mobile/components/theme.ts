@@ -30,6 +30,8 @@ export const colors = {
   keyAlt: '#E9ECE7',
   ok: '#2E6B47',
   warn: '#B03A2E',
+  /** Ödemesi alınmayan satışlar in Raporlar (2026-12-18). */
+  unpaid: '#C2410C',
   upOnDark: '#9FE0B0',
   downOnDark: '#F2A79C',
 };

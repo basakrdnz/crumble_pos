@@ -48,6 +48,10 @@ describe('onAccount', () => {
     expect(r.open.tabs.map((t) => t.tab.id)).toEqual([open.id]);
     expect(r.later.amount).toBe(12000);
     expect(r.later.tabs.map((t) => t.tab.id)).toEqual([later.id]);
+    expect(r.products.map((x) => [x.productId, x.quantity, x.amount])).toEqual([
+      ['Tost', 2, 30000],
+      ['Latte', 1, 12000],
+    ]);
   });
 
   it('counts a running shift up to now', () => {

@@ -290,14 +290,21 @@ function Box({ title, note, children, testID }: { title: string; note?: string; 
   );
 }
 
-function Line({ left, sub, right, tone }: { left: string; sub?: string; right: string; tone?: string }) {
+function Line({ left, sub, right, tone, extra }: { left: string; sub?: string; right: string; tone?: string; extra?: string }) {
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.line, gap: 8 }}>
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: 14, fontWeight: '700', color: tone ?? colors.text }}>{left}</Text>
         {sub ? <Text style={styles.rowSub}>{sub}</Text> : null}
       </View>
-      <Text style={{ fontSize: 14, fontWeight: '800', color: tone ?? colors.text }}>{right}</Text>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={{ fontSize: 14, fontWeight: '800', color: tone ?? colors.text }}>{right}</Text>
+        {extra ? (
+          <Text style={{ fontSize: 11, fontWeight: '800', color: colors.unpaid, marginTop: 1 }} testID="unpaid-qty">
+            {extra}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -334,7 +341,17 @@ function Report({
 
   const products = productReport(cur, catalog.products, catalog.categories);
   const prevQty = new Map(productReport(prev, catalog.products, catalog.categories).products.map((r) => [r.productId, r.quantity]));
-  const shown = allProducts ? products.products : products.products.slice(0, 5);
+  // Kullanıcı 2026-12-18: the list also counts products not paid in this
+  // period ("+5 ödenmedi" beside the paid count), so a day shows everything sold.
+  const unpaidQty = new Map(account.products.map((u) => [u.productId, u.quantity]));
+  const productNames = new Map(catalog.products.map((x) => [x.id, x.name]));
+  const listed = [
+    ...products.products,
+    ...account.products
+      .filter((u) => !products.products.some((r) => r.productId === u.productId))
+      .map((u) => ({ productId: u.productId, name: productNames.get(u.productId) ?? u.name, quantity: 0, revenue: 0 })),
+  ].sort((a, b) => b.quantity + (unpaidQty.get(b.productId) ?? 0) - (a.quantity + (unpaidQty.get(a.productId) ?? 0)));
+  const shown = allProducts ? listed : listed.slice(0, 5);
   const catTotal = Math.max(1, products.categories.reduce((a, c) => a + c.revenue, 0));
   const shades = ['#1E3A2B', '#2E6B47', '#4F8C64', '#86B596', '#B9D3C2', '#DCE8E0', '#C9CEC6', '#A9B0A8'];
 
@@ -399,23 +416,29 @@ function Report({
       {p.grain === 'range' && (span === 1 ? <HourChart p={p} cur={cur} prev={prev} hasPrev={hasPrev} /> : span <= 14 ? <RangeDays p={p} cur={cur} prev={prev} go={go} /> : <MonthChart p={p} cur={cur} go={go} />)}
       {(p.grain === 'week' || p.grain === 'month' || (p.grain === 'range' && span > 1)) && <BusyHours p={p} cur={cur} />}
 
-      <Box title="En çok satanlar" note={hasPrev ? `Adet · ciro · ${p.prevShort} kaç adet` : 'Adet · ciro'} testID="top-products">
-        {products.products.length === 0 && <Empty text="Bu dönemde satış yok." />}
+      <Box
+        title="En çok satanlar, ödemesi alınmayanlarla beraber"
+        note={`Adet · ciro${hasPrev ? ` · ${p.prevShort} kaç adet` : ''}. Turuncu "+N": hesaba yazılan, parası bu dönemin cirosunda olmayan adet.`}
+        testID="top-products"
+      >
+        {listed.length === 0 && <Empty text="Bu dönemde satış yok." />}
         {shown.map((r) => {
           const before = prevQty.get(r.productId);
+          const unpaid = unpaidQty.get(r.productId) ?? 0;
           return (
             <Line
               key={r.productId}
               left={r.name}
               sub={hasPrev ? (before === undefined ? `${p.prevShort} yoktu` : `${p.prevShort} ${before} adet`) : undefined}
-              right={`${r.quantity} · ${formatTL(r.revenue)}`}
+              right={r.quantity > 0 ? `${r.quantity} · ${formatTL(r.revenue)}` : '—'}
+              extra={unpaid > 0 ? `+${unpaid} ödenmedi` : undefined}
             />
           );
         })}
-        {products.products.length > 5 && (
+        {listed.length > 5 && (
           <Pressable onPress={() => setAllProducts(!allProducts)} accessibilityRole="button" style={{ paddingTop: 10 }}>
             <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 13 }}>
-              {allProducts ? 'Daha az göster' : `Tümünü göster (${products.products.length})`}
+              {allProducts ? 'Daha az göster' : `Tümünü göster (${listed.length})`}
             </Text>
           </Pressable>
         )}
@@ -461,6 +484,7 @@ function Report({
             cur,
             catalog,
             account: {
+              products: account.products.map((u) => ({ productId: u.productId, name: productNames.get(u.productId) ?? u.name, quantity: u.quantity })),
               open: account.open.tabs.map((r) => ({ label: tabLabel(r.tab, catalog.tables), quantity: r.quantity, amount: r.amount })),
               later: account.later.tabs.map((r) => ({
                 label: tabLabel(r.tab, catalog.tables),
@@ -509,7 +533,7 @@ function OnAccountBox({ p, account, catalog }: { p: Period; account: OnAccount; 
   const total = account.open.amount + account.later.amount;
   return (
     <Box
-      title="Hesaba yazılan, ödenmeyen"
+      title="Ödemesi alınmayan satışlar"
       note={`Bu ${word} hesaplara eklenen ama parası bu ${word === 'gün' ? 'günün' : 'dönemin'} cirosunda olmayan ürünler (sepet indirimi öncesi). Ciroya ödendiği gün girer.`}
       testID="on-account"
     >
@@ -517,7 +541,7 @@ function OnAccountBox({ p, account, catalog }: { p: Period; account: OnAccount; 
         <Empty text={`Bu ${word} hesaba yazılıp ödenmeyen ürün yok.`} />
       ) : (
         <>
-          <Line left="Hâlâ açık hesapta" sub={`${account.open.tabs.length} hesap · ${account.open.quantity} ürün`} right={formatTL(account.open.amount)} tone={account.open.amount > 0 ? colors.warn : undefined} />
+          <Line left="Hâlâ açık hesapta" sub={`${account.open.tabs.length} hesap · ${account.open.quantity} ürün`} right={formatTL(account.open.amount)} tone={account.open.amount > 0 ? colors.unpaid : undefined} />
           {account.open.tabs.map((r) => (
             <SubLine key={r.tab.id} left={tabLabel(r.tab, catalog.tables)} sub={`${r.quantity} ürün`} right={formatTL(r.amount)} onPress={() => router.push(`/tab/${r.tab.id}`)} />
           ))}
