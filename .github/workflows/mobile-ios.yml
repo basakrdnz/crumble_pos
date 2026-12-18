@@ -127,6 +127,10 @@ jobs:
           EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPO_APPLE_TEAM_TYPE: ${{ vars.APPLE_TEAM_TYPE || 'INDIVIDUAL' }}
+          # Not under $TMPDIR: /var on macOS is a link to /private/var, and the
+          # widget layout registry (expo-widgets) then imports widgets/Crumble.tsx
+          # by a /var path Metro cannot resolve (build 35, 2026-12-18).
+          EAS_LOCAL_BUILD_WORKINGDIR: ${{ runner.temp }}/eas-build
 
       # If the upload below fails, the .ipa can still go up by hand (Transporter).
       - uses: actions/upload-artifact@v4
