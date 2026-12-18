@@ -59,3 +59,18 @@ jobs:
         run: |
           eas build:list --platform android --limit 1 --json --non-interactive > "$RUNNER_TEMP/build.json" || exit 0
           jq -r '.[0] | "Build \(.id) \(.status)\nAPK: \(.artifacts.buildUrl // "-")\nKurulum sayfası (telefonda aç): https://expo.dev/accounts/basakrdnzs-team/projects/crumble-yonetim/builds/\(.id)"' "$RUNNER_TEMP/build.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # EAS keeps the Gradle log on expo.dev; print its errors here too so a
+      # failed build can be read from GitHub alone (2026-12-18).
+      - name: Gradle errors (failed build)
+        if: failure()
+        run: |
+          id=$(jq -r '.[0].id' "$RUNNER_TEMP/build.json" 2>/dev/null) || exit 0
+          eas build:view "$id" --json --non-interactive > "$RUNNER_TEMP/view.json" || exit 0
+          : > "$RUNNER_TEMP/eas.log"
+          for u in $(jq -r '.logFiles[]?' "$RUNNER_TEMP/view.json"); do curl -sfL "$u" >> "$RUNNER_TEMP/eas.log" || true; done
+          jq -rR 'fromjson? | select(.phase == "RUN_GRADLEW") | .msg' "$RUNNER_TEMP/eas.log" > "$RUNNER_TEMP/gradle.log" || true
+          [ -s "$RUNNER_TEMP/gradle.log" ] || cp "$RUNNER_TEMP/eas.log" "$RUNNER_TEMP/gradle.log"
+          grep -nE "What went wrong|FAILURE|error:|e: |Could not|> " "$RUNNER_TEMP/gradle.log" | head -120 || true
+          echo "----- last lines -----"
+          tail -60 "$RUNNER_TEMP/gradle.log"
