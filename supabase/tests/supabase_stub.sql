@@ -32,3 +32,13 @@ create function net.http_post(url text, body jsonb default '{}', params jsonb de
 returns bigint language sql as $$
   insert into net.calls (url, body, headers) values (url, body, headers) returning id;
 $$;
+
+-- pg_cron (Supabase extension): schedule only records the job here.
+create schema cron;
+create table cron.job (jobid bigserial primary key, jobname text unique, schedule text, command text);
+create function cron.schedule(job_name text, schedule text, command text)
+returns bigint language sql as $$
+  insert into cron.job (jobname, schedule, command) values (job_name, schedule, command)
+  on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command
+  returning jobid;
+$$;

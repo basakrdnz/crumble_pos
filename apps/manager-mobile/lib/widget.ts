@@ -1,8 +1,10 @@
 // Ana ekran widget'ı (2026-12-15): the app reads the numbers and hands them to
 // the widget (widgets/Crumble.tsx), which cannot fetch anything itself. It is
 // refreshed whenever Bugün loads (open app: every few seconds), when the app
-// goes to the background, and by an iOS background task when iOS allows it
-// (not on a fixed clock; the widget shows the time of its numbers).
+// goes to the background, by an iOS background task when iOS allows it, and
+// (2026-12-19) by a silent push the database sends when the POS's numbers
+// change, at most every 5 minutes (supabase migration 0019). iOS may still
+// skip silent pushes, so the widget shows the time of its numbers.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   addDays,
@@ -20,6 +22,7 @@ import { requireSession } from './supabase';
 
 const HIDE_KEY = 'crumble.widget.hide';
 const TASK = 'crumble-widget-refresh';
+const PUSH_TASK = 'crumble-widget-push';
 
 export const widgetSupported = Platform.OS === 'ios';
 
@@ -117,6 +120,16 @@ if (widgetSupported) {
         return BackgroundTask.BackgroundTaskResult.Failed;
       }
     });
+    // Silent push ("widget_refresh"); other pushes refresh it too, harmlessly.
+    const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+    TaskManager.defineTask(PUSH_TASK, async () => {
+      try {
+        await refreshWidget();
+        return Notifications.BackgroundNotificationTaskResult.NewData;
+      } catch {
+        return Notifications.BackgroundNotificationTaskResult.Failed;
+      }
+    });
   } catch {
     // Without the native modules (old build) there is just no background refresh.
   }
@@ -130,5 +143,11 @@ export async function registerWidgetRefresh(): Promise<void> {
     await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
   } catch {
     // Not available: the widget still updates whenever the app is opened.
+  }
+  try {
+    const Notifications = require('expo-notifications') as typeof import('expo-notifications');
+    await Notifications.registerTaskAsync(PUSH_TASK);
+  } catch {
+    // Old build without background pushes.
   }
 }
