@@ -347,7 +347,7 @@ insert into public.tab_items (id, tab_id, product_id, name_snapshot, list_price,
   values ('50000000-0000-0000-0000-0000000000f1', '40000000-0000-0000-0000-0000000000f1',
           '20000000-0000-0000-0000-000000000001', 'Latte', 5000, 5000, 1, '2030-06-20 11:05:00+03');
 reset role;
-select pg_temp.expect_count($$select count(*) from net.calls$$, 1, 'day open sent, 50 TL is below the average');
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->'data'->>'type' is distinct from 'widget_refresh'$$, 1, 'day open sent, 50 TL is below the average');
 select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Gün açıldı'
   and body->0->>'to' = 'ExponentPushToken[partner-phone]' and url like 'https://exp.host/%'$$, 1, 'day open message to the phone');
 set local role authenticated;
@@ -358,7 +358,7 @@ insert into public.tab_items (id, tab_id, product_id, name_snapshot, list_price,
   values ('50000000-0000-0000-0000-0000000000f3', '40000000-0000-0000-0000-0000000000f1',
           '20000000-0000-0000-0000-000000000001', 'Latte', 1000, 1000, 1, '2030-06-20 11:30:00+03');
 reset role;
-select pg_temp.expect_count($$select count(*) from net.calls$$, 1, 'nothing for lines on an unpaid tab');
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->'data'->>'type' is distinct from 'widget_refresh'$$, 1, 'nothing for lines on an unpaid tab');
 set local role authenticated;
 -- One payment per statement: an after-insert trigger sees its whole statement.
 insert into public.payments (id, tab_id, shift_id, method, amount, paid_at) values
@@ -370,7 +370,7 @@ insert into public.payments (id, tab_id, shift_id, method, amount, paid_at) valu
 reset role;
 select pg_temp.expect_count($$select count(*) from net.calls where body->0->>'title' = 'Bu ayın rekoru'
   and body->0->>'body' like '%110,00 ₺%önceki en iyi 100,00 ₺%'$$, 1, 'month record sent once, when the money came in');
-select pg_temp.expect_count($$select count(*) from net.calls$$, 2, 'no separate above-average push after the record');
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->'data'->>'type' is distinct from 'widget_refresh'$$, 2, 'no separate above-average push after the record');
 set local role authenticated;
 update public.tabs set status = 'paid', closed_shift_id = '30000000-0000-0000-0000-0000000000f1', total = 12000,
   closed_at = '2030-06-20 11:50:00+03' where id = '40000000-0000-0000-0000-0000000000f1';
@@ -541,6 +541,40 @@ set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000e001"}', true);
 select pg_temp.expect_error($$select public.help_respond('80000000-0000-0000-0000-000000000002', 'Sevinç')$$, 'stranger cannot answer');
 select pg_temp.expect_count($$select count(*) from public.help_calls$$, 0, 'stranger sees no calls');
+reset role;
+
+-- Widget refresh (migration 0019): a silent push to every phone when the
+-- numbers change, at most one per 5 minutes, the rest by the 5-minute job.
+select pg_temp.expect_count($$select count(*) from cron.job where jobname = 'crumble-widget-refresh'
+  and schedule = '*/5 * * * *'$$, 1, 'widget job every 5 minutes');
+update private.widget_ping set changed_at = null, sent_at = null;
+delete from net.calls;
+select set_config('request.jwt.claims',
+  '{"sub":"00000000-0000-0000-0000-00000000d001","app_metadata":{"role":"device"}}', true);
+set local role authenticated;
+select pg_temp.expect_ok($$update public.shifts set notes = 'widget' where closed_at is null$$, 'POS writes');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls where body->0->'data'->>'type' = 'widget_refresh'
+  and body->0->>'_contentAvailable' = 'true' and body->0->>'title' is null and body->0->>'sound' is null
+  and jsonb_array_length(body) = (select count(*) from public.push_tokens where enabled)$$, 1,
+  'first change: one silent push to every phone');
+select pg_temp.expect_count($$select count(*) from public.push_log where kind like 'widget%'$$, 0, 'not in the notification list');
+set local role authenticated;
+select pg_temp.expect_ok($$update public.shifts set notes = 'widget 2' where closed_at is null$$, 'POS writes again');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls$$, 1, 'within 5 minutes: held back');
+select private.widget_flush();
+select pg_temp.expect_count($$select count(*) from net.calls$$, 1, 'job: nothing newer than the last push yet');
+update private.widget_ping set sent_at = now() - interval '1 minute';
+select private.widget_flush();
+select pg_temp.expect_count($$select count(*) from net.calls$$, 2, 'job sends the held-back change');
+select private.widget_flush();
+select pg_temp.expect_count($$select count(*) from net.calls$$, 2, 'job: no change, no push');
+update private.widget_ping set sent_at = now() - interval '6 minutes', changed_at = now() - interval '6 minutes';
+set local role authenticated;
+select pg_temp.expect_ok($$update public.shifts set notes = 'widget 3' where closed_at is null$$, 'POS writes after a quiet spell');
+reset role;
+select pg_temp.expect_count($$select count(*) from net.calls$$, 3, 'after 5 quiet minutes: sent at once');
 rollback;
 
 \echo 'ALL DATABASE TESTS PASSED'
