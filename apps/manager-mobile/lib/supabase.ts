@@ -10,7 +10,38 @@ const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
 export const isConfigured = url.length > 0 && anonKey.length > 0;
 
+// Every request gives up after a while (2026-12-27, kullanıcı: "bazen hiç
+// yüklemiyor"): a request that hung on a bad network kept the screen's next
+// loads waiting behind it forever.
+const REQUEST_TIMEOUT_MS = 20_000;
+
+export class RequestTimeout extends Error {
+  constructor() {
+    super('Bağlantı çok yavaş, veriler gelmedi. Aşağı çekerek tekrar deneyin.');
+  }
+}
+
+const fetchWithTimeout: typeof fetch = (input, init) => {
+  const controller = new AbortController();
+  const outer = init?.signal;
+  if (outer) {
+    if (outer.aborted) controller.abort();
+    else outer.addEventListener('abort', () => controller.abort());
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+  return fetch(input, { ...init, signal: controller.signal })
+    .catch((e: unknown) => {
+      throw timedOut ? new RequestTimeout() : e;
+    })
+    .finally(() => clearTimeout(timer));
+};
+
 export const supabase = createClient(url || 'http://localhost', anonKey || 'missing', {
+  global: { fetch: fetchWithTimeout },
   auth: {
     storage: AsyncStorage,
     persistSession: true,

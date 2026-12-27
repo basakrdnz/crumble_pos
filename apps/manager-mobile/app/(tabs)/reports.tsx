@@ -29,7 +29,7 @@ import {
 } from '@crumble/shared';
 import { router, useFocusEffect } from 'expo-router';
 import { type ReactNode, useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { colors, heat } from '../../components/theme';
 import { Card, Columns, Empty, HeatGrid, Label, Row, Screen, Section, Segmented, styles } from '../../components/ui';
 import { type DayRange, presetRanges, RangeSheet } from '../../components/RangePicker';
@@ -172,7 +172,7 @@ export default function Reports() {
   const [anchor, setAnchor] = useState<Day>(todayIstanbul());
   const [range, setRange] = useState<DayRange>(() => presetRanges(todayIstanbul())[0]![1]);
   const [picking, setPicking] = useState(false);
-  const { data: shiftDays } = useLive(async () => new Set((await loadShifts(400)).map((sh) => istanbulDay(sh.opened_at))));
+  const { data: shiftDays } = useLive(async () => new Set((await loadShifts(400)).map((sh) => istanbulDay(sh.opened_at))), [], { key: 'shift-days' });
   // Raporlar always opens on today (kullanıcı 2026-11-21).
   useFocusEffect(
     useCallback(() => {
@@ -182,11 +182,15 @@ export default function Reports() {
   );
   const today = todayIstanbul();
   const p = periodOf(grain, anchor, today, range);
-  const { data, error, refreshing, reload } = useLive(async () => {
-    const [cur, prev, catalog] = await Promise.all([loadReportData(p.from, p.to), loadReportData(p.prev.from, p.prev.to), loadCatalog()]);
-    const account = await loadOnAccount(cur.shifts);
-    return { cur, prev, catalog, account };
-  }, [grain, anchor, range.from, range.to]);
+  const { data, error, refreshing, reload, loading } = useLive(
+    async () => {
+      const [cur, prev, catalog] = await Promise.all([loadReportData(p.from, p.to), loadReportData(p.prev.from, p.prev.to), loadCatalog()]);
+      const account = await loadOnAccount(cur.shifts);
+      return { cur, prev, catalog, account };
+    },
+    [grain, anchor, range.from, range.to],
+    { key: `report|${p.from}|${p.to}|${p.prev.from}|${p.prev.to}` },
+  );
   const go = (g: Grain, day: Day) => {
     setGrain(g);
     setAnchor(day);
@@ -227,7 +231,13 @@ export default function Reports() {
         </Pressable>
         <StepButton label="›" a11y="Sonraki" disabled={!canNext} onPress={() => canNext && move(1)} />
       </View>
-      {data && <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} account={data.account} go={go} />}
+      {data ? (
+        <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} account={data.account} go={go} />
+      ) : loading && !error ? (
+        <View style={{ paddingVertical: 48, alignItems: 'center' }} testID="report-loading">
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : null}
       {grain === 'month' && <MonthList current={p.from} onPick={(m) => go('month', m)} />}
       {picking && (
         <RangeSheet
@@ -797,10 +807,27 @@ function BusyHours({ p, cur }: { p: Period; cur: ReportData }) {
 
 /** Ay görünümünde aylar listesi (eski "Ay ay satışlar"): the last 12 months, newest first. */
 function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) {
-  const { data } = useLive(async () => {
-    const today = todayIstanbul();
-    return loadReportData(monthStart(addDays(monthStart(today), -335)), today);
-  });
+  // Only ciro and sales counts: no lines (a year of tab_items made this slow,
+  // 2026-12-27). The past months are final and read once per session.
+  const { data } = useLive(
+    async () => {
+      const today = todayIstanbul();
+      const thisMonth = monthStart(today);
+      const [past, current] = await Promise.all([
+        loadReportData(monthStart(addDays(thisMonth, -335)), addDays(thisMonth, -1), { items: false }),
+        loadReportData(thisMonth, today, { items: false }),
+      ]);
+      return {
+        shifts: [...past.shifts, ...current.shifts],
+        tabs: [...past.tabs, ...current.tabs],
+        items: [],
+        payments: [...past.payments, ...current.payments],
+        refunds: [...past.refunds, ...current.refunds],
+      };
+    },
+    [],
+    { key: 'months' },
+  );
   if (!data) return null;
   const months = revenueSeries(data, 'month');
   if (months.length === 0) return null;

@@ -239,11 +239,13 @@ describe.skipIf(!bin || !existsSync(CHROMIUM))('Faz 6: yönetim uygulaması (mob
     await pos.page.getByRole('button', { name: '← Geri' }).click();
 
     // Bugün (2026-12-13): taken on an open tab shows under the ciro, not in it.
+    // Screens off screen no longer poll (2026-12-27): Bugün refreshes when it
+    // comes back, so wait for its fresh numbers. The ciro is still the 465 TL of
+    // the sales so far: the open tab's 250 TL is not in it.
     await phone.getByRole('tab', { name: /Bugün/ }).click();
-    const revenueBefore = await phone.getByTestId('today-revenue').textContent();
     await expect.poll(() => phone.getByTestId('today-unpaid').textContent().catch(() => ''), { timeout: 20_000 }).toContain('+250,00 ₺');
     expect(await phone.getByTestId('today-unpaid').textContent()).toContain('1 ürün');
-    expect(await phone.getByTestId('today-revenue').textContent()).toBe(revenueBefore);
+    expect(await phone.getByTestId('today-revenue').textContent()).toBe('465,00 ₺');
 
     await phone.getByRole('tab', { name: /Diğer/ }).click();
     await phone.getByText('Açık hesaplar', { exact: true }).click();
@@ -267,7 +269,8 @@ describe.skipIf(!bin || !existsSync(CHROMIUM))('Faz 6: yönetim uygulaması (mob
     await phone.getByRole('button', { name: 'Adını değiştir' }).click();
     await phone.getByLabel('Hesap adı').fill('Ayşe Hanım');
     await phone.getByRole('button', { name: 'Kaydet', exact: true }).click();
-    await expect.poll(() => phone.getByText('kasaya gidiyor').count()).toBe(2);
+    // Visible only: the Menü behind keeps its last (stale) badges while off screen.
+    await expect.poll(() => phone.getByText('kasaya gidiyor').filter({ visible: true }).count()).toBe(2);
     await snap(phone, 'faz6-open-tab-pending');
 
     // The POS applies phone requests in its sync round (idle: 20 s).
