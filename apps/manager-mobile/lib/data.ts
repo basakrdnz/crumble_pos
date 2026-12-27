@@ -2,6 +2,7 @@
 // with @crumble/shared (same rules as the POS); a "day" is the opening day of
 // a shift (plan §4).
 import {
+  addDays,
   type CatalogChange,
   type Category,
   type Day,
@@ -18,6 +19,7 @@ import {
   type Tab,
   type TabItem,
   tabTotals,
+  todayIstanbul,
 } from '@crumble/shared';
 import { supabase } from './supabase';
 
@@ -35,20 +37,79 @@ async function all<T>(build: () => any): Promise<T[]> {
 }
 
 async function byIds<T>(table: string, column: string, ids: readonly string[], order = 'created_at'): Promise<T[]> {
-  const out: T[] = [];
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
-    out.push(...(await all<T>(() => supabase.from(table).select('*').in(column, chunk).order(order).order('id'))));
-  }
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
+  // A few chunks at a time instead of one after another (2026-12-27: a month
+  // of tab_items was 15+ requests in a row).
+  const results = await pool(chunks, PARALLEL, (chunk) =>
+    all<T>(() => supabase.from(table).select('*').in(column, chunk).order(order).order('id')),
+  );
+  return results.flat();
+}
+
+const PARALLEL = 4;
+
+async function pool<I, O>(inputs: readonly I[], size: number, run: (input: I) => Promise<O>): Promise<O[]> {
+  const out: O[] = new Array(inputs.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < inputs.length) {
+      const i = next++;
+      out[i] = await run(inputs[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(size, inputs.length) }, worker));
   return out;
 }
+
+/** The same request asked twice at once (two boxes, poll + realtime) goes out once. */
+const inFlight = new Map<string, Promise<unknown>>();
+function once<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const running = inFlight.get(key) as Promise<T> | undefined;
+  if (running) return running;
+  const promise = run().finally(() => inFlight.delete(key));
+  inFlight.set(key, promise);
+  return promise;
+}
+
+/**
+ * Finished periods do not change (2026-12-27): a range that ends before today
+ * whose shifts are all closed is final (closed shifts and their tabs are
+ * frozen, and only today's shift can be reopened), so it is fetched once per
+ * app session. Months already seen open at once.
+ */
+const finished = new Map<string, ReportData>();
 
 /**
  * Everything needed for reports of shifts opened between two Istanbul days
  * (inclusive): the shifts, their payments and refunds (ciro, 2026-11-23) and
  * the tabs closed in them with all their lines (sales, products).
  */
-export async function loadReportData(from: Day, to: Day): Promise<ReportData> {
+export function loadReportData(from: Day, to: Day, opts: { items?: boolean } = {}): Promise<ReportData> {
+  const withItems = opts.items ?? true;
+  const key = `${from}|${to}|${withItems ? 'items' : 'no-items'}`;
+  const done = finished.get(key) ?? (withItems ? undefined : finished.get(`${from}|${to}|items`));
+  if (done) return Promise.resolve(done);
+  // A range reaching today: the days before today are read (and kept) apart,
+  // so a live screen (Bugün, this month) re-reads only today's shifts.
+  const today = todayIstanbul();
+  if (from < today && to >= today) {
+    return Promise.all([loadReportData(from, addDays(today, -1), opts), loadReportData(today, to, opts)]).then(([a, b]) => ({
+      shifts: [...a.shifts, ...b.shifts],
+      tabs: [...a.tabs, ...b.tabs],
+      items: [...a.items, ...b.items],
+      payments: [...a.payments, ...b.payments],
+      refunds: [...a.refunds, ...b.refunds],
+    }));
+  }
+  return once(key, async () => {
+    const data = await fetchReportData(from, to, withItems);
+    if (to < today && data.shifts.every((s) => s.closed_at)) finished.set(key, data);
+    return data;
+  });
+}
+
+async function fetchReportData(from: Day, to: Day, withItems: boolean): Promise<ReportData> {
   const shifts = await all<Shift>(() =>
     supabase
       .from('shifts')
@@ -65,7 +126,8 @@ export async function loadReportData(from: Day, to: Day): Promise<ReportData> {
     byIds<Payment>('payments', 'shift_id', ids),
     byIds<Refund>('refunds', 'shift_id', ids),
   ]);
-  const items = await byIds<TabItem>('tab_items', 'tab_id', tabs.map((t) => t.id));
+  // Ciro and sales counts need no lines (Raporlar' aylar listesi).
+  const items = withItems ? await byIds<TabItem>('tab_items', 'tab_id', tabs.map((t) => t.id)) : [];
   return { shifts, tabs, items, payments, refunds };
 }
 
@@ -78,10 +140,15 @@ export async function loadOnAccount(shifts: readonly Shift[]): Promise<OnAccount
   if (shifts.length === 0) return onAccount([], [], [], now);
   const start = shifts.reduce((a, s) => (s.opened_at < a ? s.opened_at : a), shifts[0]!.opened_at);
   const end = shifts.some((s) => !s.closed_at) ? now : shifts.reduce((a, s) => (s.closed_at! > a ? s.closed_at! : a), start);
-  const items = await all<TabItem>(() =>
-    supabase.from('tab_items').select('*').gte('created_at', start).lte('created_at', end).order('created_at').order('id'),
-  );
-  const tabs = await byIds<Tab>('tabs', 'id', [...new Set(items.map((i) => i.tab_id))]);
+  // Only tabs that can count (2026-12-27; before, every line of the period was
+  // read): opened before the period ended and still open, or paid after it.
+  // A tab paid within the period was paid in one of its shifts, so it never counts.
+  const [open, paidAfter] = await Promise.all([
+    all<Tab>(() => supabase.from('tabs').select('*').eq('status', 'open').lt('opened_at', end).order('opened_at').order('id')),
+    all<Tab>(() => supabase.from('tabs').select('*').lt('opened_at', end).gt('closed_at', end).order('opened_at').order('id')),
+  ]);
+  const tabs = [...open, ...paidAfter];
+  const items = await byIds<TabItem>('tab_items', 'tab_id', tabs.map((t) => t.id));
   return onAccount(shifts, tabs, items, now);
 }
 
@@ -119,14 +186,28 @@ export interface Catalog {
   floorPlans: FloorPlan[];
 }
 
-export async function loadCatalog(): Promise<Catalog> {
-  const [products, categories, tables, floorPlans] = await Promise.all([
-    all<Product>(() => supabase.from('products').select('*').order('sort_order').order('id')),
-    all<Category>(() => supabase.from('categories').select('*').order('sort_order').order('id')),
-    all<FloorTable>(() => supabase.from('tables').select('*').order('label').order('id')),
-    all<FloorPlan>(() => supabase.from('floor_plans').select('*').order('sort_order').order('id')),
-  ]);
-  return { products, categories, tables, floorPlans };
+let catalogCache: { at: number; value: Catalog } | null = null;
+const CATALOG_FRESH_MS = 30_000;
+
+/** The menu changes rarely: kept 30 s, so the boxes of one screen share one read. */
+export function loadCatalog(): Promise<Catalog> {
+  if (catalogCache && Date.now() - catalogCache.at < CATALOG_FRESH_MS) return Promise.resolve(catalogCache.value);
+  return once('catalog', async () => {
+    const [products, categories, tables, floorPlans] = await Promise.all([
+      all<Product>(() => supabase.from('products').select('*').order('sort_order').order('id')),
+      all<Category>(() => supabase.from('categories').select('*').order('sort_order').order('id')),
+      all<FloorTable>(() => supabase.from('tables').select('*').order('label').order('id')),
+      all<FloorPlan>(() => supabase.from('floor_plans').select('*').order('sort_order').order('id')),
+    ]);
+    const value = { products, categories, tables, floorPlans };
+    catalogCache = { at: Date.now(), value };
+    return value;
+  });
+}
+
+/** After a menu change on the phone: read the menu again at once. */
+export function forgetCatalog(): void {
+  catalogCache = null;
 }
 
 export async function loadShifts(limit = 60): Promise<Shift[]> {
@@ -194,6 +275,7 @@ export async function loadSale(tabId: string): Promise<SaleDetail | null> {
 
 async function rpc(fn: string, args: Record<string, unknown>): Promise<void> {
   const { error } = await supabase.rpc(fn, args);
+  if (fn.startsWith('menu_')) forgetCatalog();
   if (error) throw new Error(error.message);
 }
 
