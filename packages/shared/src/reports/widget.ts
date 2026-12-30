@@ -32,14 +32,14 @@ export interface WidgetProps {
   /** "Geçen Pazartesi". */
   lastWeekLabel: string;
   sales: number;
-  /** Ciro per sale, "327 ₺" ("–" with no sales). */
+  /** Average tab of today's own sales, "327 ₺" ("–" with no sales). */
   perSale: string;
   /** Added today on tabs still open (not in ciro), "1.250 ₺"; "" when none. */
   unpaid: string;
   openTabs: number;
   busyLabel: string;
   busyLevel: number;
-  /** Ciro hour by hour (whole TL), from the first open hour to now. */
+  /** Ordered hour by hour (whole TL), from the first open hour to now. */
   hours: { x: string; y: number }[];
   top: { name: string; qty: number }[];
   /** Shown when the day is closed: "Dün 14.200 ₺". */
@@ -89,7 +89,9 @@ export function widgetProps(input: WidgetInput): WidgetProps {
   const cmp = compareSoFar(report, now);
   const weekday = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
 
-  const hours = hourlyRevenue(report, today);
+  // What was ordered each hour, open tabs too (2026-12-30).
+  const hours = hourlyRevenue({ ...report, extraTabs: input.openTabs.map((o) => o.tab), extraItems: input.openItems }, today);
+  const sold = periodSales(todayData);
   const nowHour = Math.floor(istanbulMinute(now) / 60);
   const firstOpen = todayData.shifts.length ? Math.min(...todayData.shifts.map((s) => Math.floor(istanbulMinute(s.opened_at) / 60))) : nowHour;
   const lastHour = Math.max(nowHour, ...hours.flatMap((v, h) => (v > 0 ? [h] : [])));
@@ -128,8 +130,8 @@ export function widgetProps(input: WidgetInput): WidgetProps {
     vsLastWeek: pct(cmp.vsLastWeek),
     vsLastWeekUp: (cmp.vsLastWeek ?? 0) >= 0,
     lastWeekLabel: `Geçen ${WEEKDAY_LONG[weekday]}`,
-    sales: totals.salesCount,
-    perSale: totals.salesCount ? formatTLShort(Math.round(totals.revenue / totals.salesCount)) : '–',
+    sales: sold.sales,
+    perSale: sold.sales ? formatTLShort(Math.round(sold.salesTotal / sold.sales)) : '–',
     unpaid: unpaid.amount > 0 ? formatTLShort(unpaid.amount) : '',
     openTabs: input.openTabs.filter((o) => o.tab.kind !== 'quick' && o.total > 0).length,
     busyLabel: input.openShift ? busy.label : '–',

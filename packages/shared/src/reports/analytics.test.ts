@@ -79,10 +79,10 @@ describe('Bugün: so far vs yesterday and last week (same rules as Raporlar)', (
     ];
     const data = build(days, tabs);
     const c = compareSoFar(data, at('2026-11-04', '14:32'));
-    expect(c.today).toEqual({ revenue: 15000, sales: 2 });
+    expect(c.today).toMatchObject({ revenue: 15000, sales: 2 });
     expect(c.today).toEqual(periodSales({ ...data, shifts: [days[0]!] }));
-    expect(c.yesterday).toEqual({ revenue: 12000, sales: 1 });
-    expect(c.lastWeek).toEqual({ revenue: 20000, sales: 1 });
+    expect(c.yesterday).toMatchObject({ revenue: 12000, sales: 1 });
+    expect(c.lastWeek).toMatchObject({ revenue: 20000, sales: 1 });
     expect(c.vsYesterday).toBe(25);
     expect(c.vsLastWeek).toBe(-25);
     expect(hourlyRevenue(data, '2026-11-04')[9]).toBe(10000);
@@ -103,7 +103,7 @@ describe('Bugün: so far vs yesterday and last week (same rules as Raporlar)', (
     expect(c.yesterday.revenue).toBe(12000 - 2000);
     expect(c.yesterday).toEqual(periodSales({ ...data, shifts: [yesterday] }, at('2026-11-03', '23:01')));
     // The 00:30 payment is not today's ciro: it belongs to yesterday's shift.
-    expect(c.today).toEqual({ revenue: 10000, sales: 1 });
+    expect(c.today).toMatchObject({ revenue: 10000, sales: 1 });
   });
 
   it("a payment written to an earlier shift counts on that shift's day (Cimnastik, 2026-12-01)", () => {
@@ -116,15 +116,19 @@ describe('Bugün: so far vs yesterday and last week (same rules as Raporlar)', (
   it('an open tab counts when it is paid, not before (2026-11-23)', () => {
     const open = shiftSale('2026-11-04', '2026-11-04', '10:00', 0, { kind: 'table', status: 'open', closed_shift_id: null, closed_at: null, total: null });
     const data: ReportData = { shifts: [days[0]!], tabs: [open], items: [item(open, 'latte', 1, 21500)], payments: [], refunds: [] };
-    expect(compareSoFar(data, at('2026-11-04', '12:00')).today).toEqual({ revenue: 0, sales: 0 });
+    expect(compareSoFar(data, at('2026-11-04', '12:00')).today).toMatchObject({ revenue: 0, sales: 0 });
     const paidTab = { ...open, status: 'paid' as const, closed_shift_id: 's-2026-11-04', total: 21500, closed_at: at('2026-11-04', '13:10') };
     const paid: ReportData = {
       ...data,
       tabs: [paidTab],
       payments: [{ ...base, id: 'p', tab_id: open.id, shift_id: 's-2026-11-04', method: 'cash' as const, amount: 21500, paid_at: at('2026-11-04', '13:10') }],
     };
-    expect(compareSoFar(paid, at('2026-11-04', '14:00')).today).toEqual({ revenue: 21500, sales: 1 });
-    expect(hourlyRevenue(paid, '2026-11-04')[13]).toBe(21500);
+    expect(compareSoFar(paid, at('2026-11-04', '14:00')).today).toMatchObject({ revenue: 21500, sales: 1 });
+    // The hour chart follows the order (2026-12-30): the latte was ordered at
+    // 10:00, open or paid; the 13:10 payment does not move it.
+    expect(hourlyRevenue(paid, '2026-11-04')[13]).toBe(0);
+    expect(hourlyRevenue(paid, '2026-11-04')[10]).toBe(21500);
+    expect(hourlyRevenue(data, '2026-11-04')[10]).toBe(21500);
   });
 });
 
@@ -139,7 +143,7 @@ describe('Saatler: heatmap from shift hours', () => {
       sale('2026-11-09', '16:30', 4000),
       sale('2026-11-03', '10:15', 2000),
     ];
-    const h = heatmap(asData(tabs), shifts, '2026-11-02', '2026-11-09', at('2026-11-10', '00:00'));
+    const h = heatmap({ ...asData(tabs), shifts }, shifts, '2026-11-02', '2026-11-09', at('2026-11-10', '00:00'));
     expect(h.cells[0]![9]).toEqual({ revenue: 20000, sales: 1, days: 2 }); // (10000 + 30000) / 2 Mondays
     expect(h.cells[0]![16]).toEqual({ revenue: 4000, sales: 1, days: 1 }); // open only on one Monday
     expect(h.cells[0]![8]).toBeNull(); // never open

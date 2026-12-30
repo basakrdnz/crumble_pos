@@ -3,6 +3,8 @@
 // a shift (plan §4).
 import {
   addDays,
+  type CarriedData,
+  carriedTabIds,
   type CatalogChange,
   type Category,
   type Day,
@@ -135,9 +137,9 @@ async function fetchReportData(from: Day, to: Day, withItems: boolean): Promise<
  * Raporlar' "Hesaba yazılan, ödenmeyen" (2026-12-18): lines added while these
  * shifts were open, with their tabs (see `onAccount`).
  */
-export async function loadOnAccount(shifts: readonly Shift[]): Promise<OnAccount> {
+export async function loadOnAccount(shifts: readonly Shift[]): Promise<OnAccountData> {
   const now = new Date().toISOString();
-  if (shifts.length === 0) return onAccount([], [], [], now);
+  if (shifts.length === 0) return { account: onAccount([], [], [], now), tabs: [], items: [] };
   const start = shifts.reduce((a, s) => (s.opened_at < a ? s.opened_at : a), shifts[0]!.opened_at);
   const end = shifts.some((s) => !s.closed_at) ? now : shifts.reduce((a, s) => (s.closed_at! > a ? s.closed_at! : a), start);
   // Only tabs that can count (2026-12-27; before, every line of the period was
@@ -149,7 +151,37 @@ export async function loadOnAccount(shifts: readonly Shift[]): Promise<OnAccount
   ]);
   const tabs = [...open, ...paidAfter];
   const items = await byIds<TabItem>('tab_items', 'tab_id', tabs.map((t) => t.id));
-  return onAccount(shifts, tabs, items, now);
+  return { account: onAccount(shifts, tabs, items, now), tabs, items };
+}
+
+export interface OnAccountData {
+  account: OnAccount;
+  /** The tabs and lines read: ordered in the period but not paid in it (hour charts). */
+  tabs: Tab[];
+  items: TabItem[];
+}
+
+/**
+ * Ciro ayrımı (2026-12-30): the tabs paid on in the period that were opened
+ * before it, with all their lines and payments (see `ciroSplit`).
+ */
+export async function loadCarried(data: ReportData): Promise<CarriedData> {
+  const start = data.shifts.reduce((a, s) => (s.opened_at < a ? s.opened_at : a), data.shifts[0]?.opened_at ?? '');
+  const ids = carriedTabIds(data);
+  if (ids.length === 0) return { tabs: [], items: [], payments: [] };
+  const known = new Map(data.tabs.map((t) => [t.id, t]));
+  const missing = ids.filter((id) => !known.has(id));
+  const fetched = missing.length ? await byIds<Tab>('tabs', 'id', missing, 'opened_at') : [];
+  const tabs = [...ids.flatMap((id) => (known.has(id) ? [known.get(id)!] : [])), ...fetched].filter(
+    (t) => Date.parse(t.opened_at) < Date.parse(start),
+  );
+  if (tabs.length === 0) return { tabs: [], items: [], payments: [] };
+  const tabIds = tabs.map((t) => t.id);
+  const [items, payments] = await Promise.all([
+    byIds<TabItem>('tab_items', 'tab_id', tabIds),
+    byIds<Payment>('payments', 'tab_id', tabIds, 'paid_at'),
+  ]);
+  return { tabs, items, payments };
 }
 
 export async function loadOpenTabs(): Promise<Tab[]> {

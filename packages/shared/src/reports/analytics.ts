@@ -1,15 +1,17 @@
 // Analysis for the manager app (Raporlar · Saatler / Ürünler / Kıyas and the
-// Bugün comparisons, 2026-10-30). Hour-based views follow the money (kullanıcı
-// 2026-11-23: ciro is what was paid): a "sale" is what one tab paid in one
-// hour of one day, in Istanbul time.
+// Bugün comparisons, 2026-10-30). Hour-based views follow the orders
+// (kullanıcı 2026-12-30: an old tab paid now has nothing to do with how busy
+// this hour is): an hour's amount is what was ordered in it, paid or not, and a
+// "sale" is one tab ordering in one hour of one day, in Istanbul time. The ciro
+// and its comparisons still follow the money (payments − refunds).
 // Opening hours change from day to day, so the hours that count as "open"
 // come from the shifts themselves (vardiya açılışı → gün sonu).
 import { sumKurus, type Kurus } from '../money';
 import type { Category, Product, Shift } from '../types';
 import { addDays, type Day, daysBetween, istanbulDay, istanbulHour } from './dates';
-import { periodLines, periodSales, productReport, type ReportData } from './reports';
+import { orderLines, periodLines, periodSales, productReport, type ReportData } from './reports';
 
-type SalesData = Pick<ReportData, 'payments'>;
+type SalesData = Pick<ReportData, 'tabs' | 'items' | 'shifts' | 'extraTabs' | 'extraItems'>;
 
 const OFFSET_MS = 3 * 60 * 60 * 1000;
 
@@ -34,21 +36,21 @@ interface SaleEvent {
 }
 const eventCache = new WeakMap<object, SaleEvent[]>();
 
-/** What each tab paid per Istanbul day and hour, at the first payment's minute. */
+/** What each tab ordered per Istanbul day and hour, at the first order's minute. */
 function salesEvents(data: SalesData): SaleEvent[] {
   const cached = eventCache.get(data);
   if (cached) return cached;
   const map = new Map<string, SaleEvent>();
-  for (const p of data.payments) {
-    const day = istanbulDay(p.paid_at);
-    const hour = istanbulHour(p.paid_at);
-    const minute = istanbulMinute(p.paid_at);
-    const key = `${p.tab_id}|${day}|${hour}`;
+  for (const line of orderLines(data)) {
+    const day = istanbulDay(line.at);
+    const hour = istanbulHour(line.at);
+    const minute = istanbulMinute(line.at);
+    const key = `${line.tabId}|${day}|${hour}`;
     const event = map.get(key);
     if (event) {
-      event.total += p.amount;
+      event.total += line.amount;
       event.minute = Math.min(event.minute, minute);
-    } else map.set(key, { day, hour, minute, total: p.amount });
+    } else map.set(key, { day, hour, minute, total: line.amount });
   }
   const events = [...map.values()];
   eventCache.set(data, events);
@@ -102,7 +104,7 @@ export function compareSoFar(data: ReportData, now: string): SoFarComparison {
   };
 }
 
-/** Revenue per Istanbul hour for one day (24 entries). */
+/** What was ordered per Istanbul hour of one day (24 entries). */
 export function hourlyRevenue(data: SalesData, day: Day): Kurus[] {
   const hours = Array<Kurus>(24).fill(0);
   for (const s of salesEvents(data)) if (s.day === day) hours[s.hour]! += s.total;

@@ -2,12 +2,14 @@ import {
   addDays,
   busyness,
   BUSY_WINDOW_MINUTES,
+  ciroSplit,
   compareSoFar,
   dayBounds,
   formatTL,
   heatmap,
   hourlyRevenue,
   monthStart,
+  periodSales,
   periodTotals,
   type ReportData,
   sumKurus,
@@ -22,7 +24,7 @@ import { useCallback, useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../components/theme';
 import { Card, Columns, Delta, Fact, Label, LastSync, Screen, StatusCard, useNarrow } from '../../components/ui';
-import { loadCatalog, loadItemsSince, loadOpenShift, loadOpenTabTotals, loadRecentHelpCall, loadReportData } from '../../lib/data';
+import { loadCarried, loadCatalog, loadItemsSince, loadOpenShift, loadOpenTabTotals, loadRecentHelpCall, loadReportData } from '../../lib/data';
 import { formatDay, formatTime, tabLabel } from '../../lib/format';
 import { helpPreference } from '../../lib/push';
 import { useLive } from '../../lib/useLive';
@@ -68,7 +70,9 @@ export default function Today() {
       // Not on a phone that turned help calls off (Ayarlar).
       helpPreference().then((on) => (on ? loadRecentHelpCall(Date.parse(now)) : null)),
     ]);
-    return { today, report, open, catalog, openShift, recent, help, now };
+    // Ciro ayrımı (2026-12-30): today's money for tabs carried over from before.
+    const carried = await loadCarried(onlyDay(report, today));
+    return { today, report, open, catalog, openShift, recent, help, now, carried };
   });
   // The home screen widget shows the same numbers (2026-12-15).
   useEffect(() => {
@@ -83,13 +87,17 @@ export default function Today() {
   const unpaid = unpaidSince(open.map((o) => o.tab), data.open.items, dayBounds(today).start);
   const todayData = onlyDay(report, today);
   const totals = periodTotals(todayData);
+  const split = ciroSplit(todayData, data.carried);
+  // Today's own sales: a tab carried over from before is not one (2026-12-30).
+  const sold = periodSales(todayData);
   const cmp = compareSoFar(report, now);
   const weekday = weekdayIndex(today);
   const currentHour = Number(formatTime(now).slice(0, 2));
 
   // Today's hours against this month's average for the same weekday (before today).
   const avg = today > monthStart(today) ? heatmap(report, report.shifts, monthStart(today), addDays(today, -1), now).cells[weekday]! : [];
-  const hours = hourlyRevenue(report, today);
+  // What was ordered each hour, open tabs too; old orders are not today's (2026-12-30).
+  const hours = hourlyRevenue({ ...report, extraTabs: open.map((o) => o.tab), extraItems: data.open.items }, today);
   const openHours = [...hours.keys()].filter((h) => hours[h]! > 0 || avg[h]);
   const from = Math.min(...(openHours.length ? openHours : [8]), currentHour);
   const to = Math.max(...(openHours.length ? openHours : [20]), currentHour);
@@ -115,6 +123,21 @@ export default function Today() {
       <Text style={[s.heroBig, narrow && { fontSize: 34 }]} testID="today-revenue" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}>
         {formatTL(totals.revenue)}
       </Text>
+      {split.carried > 0 && (
+        <View style={s.split} testID="today-split">
+          <View style={s.splitRow}>
+            <Text style={s.splitLabel}>Bugün alınan siparişler</Text>
+            <Text style={s.splitValue} testID="today-fresh">{formatTL(split.fresh)}</Text>
+          </View>
+          <View style={s.splitRow}>
+            <Text style={s.splitLabel} numberOfLines={2}>
+              Önceden açık kalan hesaplardan
+              {split.tabs.length <= 2 ? ` (${split.tabs.map((t) => tabLabel(t.tab, catalog.tables)).join(', ')})` : ` (${split.tabs.length} hesap)`}
+            </Text>
+            <Text style={s.splitValue} testID="today-carried">{formatTL(split.carried)}</Text>
+          </View>
+        </View>
+      )}
       {unpaid.amount > 0 && (
         // Not in the ciro above: it counts when paid (kullanıcı 2026-12-13).
         <Pressable onPress={() => router.push('/open-tabs')} accessibilityRole="button" testID="today-unpaid">
@@ -156,7 +179,7 @@ export default function Today() {
         <Pressable style={s.heroCell} onPress={() => router.navigate('/sales')} accessibilityRole="button" testID="today-sales-link">
           <Text style={s.heroCellLabel}>Satış</Text>
           <Text style={[s.heroCellValue, narrow && { fontSize: 13 }]} testID="today-count" numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15}>
-            {totals.salesCount}
+            {sold.sales}
           </Text>
         </Pressable>
       </View>
@@ -181,7 +204,7 @@ export default function Today() {
       )}
       <Card>
         <Label>
-          Saat saat · bugün{hasAvg ? ` ve bu ayın ${WEEKDAY_LONG[weekday]} ortalaması` : ''}
+          Saat saat siparişler · bugün{hasAvg ? ` ve bu ayın ${WEEKDAY_LONG[weekday]} ortalaması` : ''}
         </Label>
         <View style={{ marginTop: 10 }}>
           <Columns
@@ -213,7 +236,7 @@ export default function Today() {
         </Fact>
       </Card>
       <Text style={s.foot} testID="today-basket">
-        {WEEKDAYS_SHORT[weekday]} · ortalama sepet {formatTL(totals.salesCount ? Math.round(totals.revenue / totals.salesCount) : 0)}
+        {WEEKDAYS_SHORT[weekday]} · ortalama sepet {formatTL(sold.sales ? Math.round(sold.salesTotal / sold.sales) : 0)}
       </Text>
     </Screen>
   );
@@ -231,6 +254,10 @@ const s = StyleSheet.create({
   heroBig: { fontSize: 42, fontFamily: fonts.heavy, color: '#fff', marginTop: 2 },
   unpaid: { marginTop: 2, fontSize: 13, fontFamily: fonts.semibold, color: colors.forestMuted },
   unpaidValue: { fontFamily: fonts.heavy, color: '#fff' },
+  split: { marginTop: 4, gap: 2 },
+  splitRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  splitLabel: { flex: 1, fontSize: 13, fontFamily: fonts.semibold, color: colors.forestMuted },
+  splitValue: { fontSize: 13, fontFamily: fonts.heavy, color: '#fff' },
   // Tasarım D (2026-11-04): the comparisons as a two-row list, larger than the old pills.
   compare: { marginTop: 10, backgroundColor: colors.forestChip, borderRadius: 14, overflow: 'hidden' },
   compareRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
