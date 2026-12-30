@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Payment, Refund, Shift, Tab, TabItem } from '../types';
 import { formatTL } from '../money';
 import { addDays, dayBounds, daysBetween, istanbulDay, istanbulHour, monthStart, weekStart } from './dates';
+import { ciroSplit } from './carried';
 import { hourlyActivity, periodSales, periodTotals, productReport, revenueSeries, summarizeShift } from './reports';
 
 describe('dates (Europe/Istanbul, UTC+3)', () => {
@@ -116,9 +117,19 @@ describe('reports', () => {
       ['2026-11-17', 0, 0],
       ['2026-11-20', 41850, 1],
     ]);
-    // Its products count on Friday too.
+    // Its products count on the days they were ordered (2026-12-30), not on
+    // Friday; over the whole week they are all there.
     const friday = { ...d, shifts: [days[2]!] };
-    expect(productReport(friday, [], []).totalRevenue).toBe(41850);
+    expect(productReport(friday, [], []).totalRevenue).toBe(0);
+    expect(productReport(d, [], []).totalRevenue).toBe(41850);
+    expect(periodSales(friday)).toMatchObject({ revenue: 41850, sales: 0 });
+    // Friday's ciro is all money for earlier orders.
+    expect(ciroSplit(friday, { tabs: [t], items, payments: [pay] })).toMatchObject({ fresh: 0, carried: 41850, tabs: [{ amount: 41850, since: '2026-11-16' }] });
+    // A tost ordered on Friday on the same tab: that part is Friday's own.
+    const tost = item('c', 'w', 'tost', 25000, { created_at: '2026-11-20T09:00:00.000Z' });
+    const more = { ...friday, items: [...items, tost], payments: [{ ...pay, amount: 64350 }] };
+    expect(ciroSplit(more, { tabs: [t], items: [...items, tost], payments: more.payments })).toMatchObject({ fresh: 64350 - 41850, carried: 41850 });
+    expect(productReport(more, [], []).products.map((r) => [r.productId, r.quantity])).toEqual([['tost', 1]]);
     // Before it is paid, nothing counts yet.
     const open = { ...d, tabs: [{ ...t, status: 'open' as const, closed_shift_id: null, total: null, closed_at: null }], payments: [] };
     expect(periodTotals(open)).toMatchObject({ revenue: 0, salesCount: 0 });
@@ -127,9 +138,9 @@ describe('reports', () => {
   it('periodSales: the whole period equals periodTotals; a cutoff keeps only what came before it', () => {
     const d = data();
     const t = periodTotals(d);
-    expect(periodSales(d)).toEqual({ revenue: t.revenue, sales: t.salesCount });
+    expect(periodSales(d)).toMatchObject({ revenue: t.revenue, sales: t.salesCount });
     // Before 2026-11-03 07:00Z: only day 1 (t1 + t2) and no refund yet.
-    expect(periodSales(d, '2026-11-03T07:00:00.000Z')).toEqual({ revenue: 43000 + 19350, sales: 2 });
+    expect(periodSales(d, '2026-11-03T07:00:00.000Z')).toMatchObject({ revenue: 43000 + 19350, sales: 2 });
   });
 
   it('counts sales per Istanbul hour', () => {

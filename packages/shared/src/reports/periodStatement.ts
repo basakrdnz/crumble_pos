@@ -5,7 +5,7 @@
 import { formatTL, type Kurus } from '../money';
 import type { Category, Product } from '../types';
 import { percentChange } from './analytics';
-import { type PeriodSales, periodTotals, productReport, type ReportData, revenueSeries } from './reports';
+import { type PeriodSales, periodSales, periodTotals, productReport, type ReportData, revenueSeries } from './reports';
 
 const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const WEEKDAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
@@ -33,6 +33,8 @@ export interface PeriodStatementInput {
   now: string;
   /** "Ödemesi alınmayan satışlar" rows, already labelled (2026-12-18). */
   account?: { open: AccountRow[]; later: AccountRow[]; products?: { productId: string; name: string; quantity: number }[] };
+  /** Ciro ayrımı (2026-12-30): the period's own orders vs tabs carried over. */
+  split?: { fresh: Kurus; carried: Kurus; ownLabel: string; tabs: { label: string; amount: Kurus }[] };
   /** For the file name: the first and last day. */
   from: string;
   to: string;
@@ -48,7 +50,9 @@ export interface AccountRow {
 
 export function periodStatement(input: PeriodStatementInput): { html: string; fileName: string } {
   const t = periodTotals(input.cur);
-  const avg = t.salesCount ? Math.round(t.revenue / t.salesCount) : 0;
+  // The period's own sales, as on screen (2026-12-30).
+  const sold = periodSales(input.cur);
+  const avg = sold.sales ? Math.round(sold.salesTotal / sold.sales) : 0;
   const days = revenueSeries(input.cur, 'day');
   const products = productReport(input.cur, input.catalog.products, input.catalog.categories);
   const catTotal = Math.max(1, products.categories.reduce((a, c) => a + c.revenue, 0));
@@ -100,9 +104,16 @@ tr.total td { font-weight:bold; border-top:2px solid #1C2420; border-bottom:0; }
 <div class="sub">Hazırlandı ${stamp(input.now)}</div>
 <div class="sum">
 <div class="box dark"><div class="l">Ciro</div><div class="v">${formatTL(t.revenue)}</div></div>
-<div class="box"><div class="l">Satış</div><div class="v">${t.salesCount} hesap</div></div>
+<div class="box"><div class="l">Satış</div><div class="v">${sold.sales} hesap</div></div>
 <div class="box"><div class="l">Hesap başı</div><div class="v">${formatTL(avg)}</div></div>
 </div>
+${
+  input.split && input.split.carried > 0
+    ? `<table><tbody>${row([input.split.ownLabel, input.split.fresh])}${row(['Önceden açık kalan hesaplardan', input.split.carried])}${input.split.tabs
+        .map((x) => row([`   ${x.label}`, x.amount]))
+        .join('')}</tbody></table>`
+    : ''
+}
 ${compare}
 <div class="keep"><h2>Kasaya giren para</h2><table><tbody>${row(['Kart', t.card])}${row(['Nakit', t.cash])}</tbody></table></div>${accountHtml(input.account, row)}
 ${

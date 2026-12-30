@@ -2,7 +2,14 @@
 // is the opening day of a shift (plan §4). Ciro is the money taken in the
 // shift (payments − refunds, by payments.shift_id / refunds.shift_id): a tab
 // counts on the day it is paid, an unpaid open tab in no day yet (kullanıcı
-// 2026-11-23). Products count with their tab, in the shift it was paid.
+// 2026-11-23).
+//
+// Analysis follows the order (kullanıcı 2026-12-30: "eski siparişler bugünün
+// yoğunluğuna, saatlik çizelgesine, satışlarına yansımamalı"): products, hours
+// and sales count what was ordered in the period. A tab carried over from
+// earlier days and paid today brings its money into today's ciro (shown apart,
+// `ciroSplit`), but its old lines count on the days they were ordered; only the
+// lines added today count today.
 import { shiftSummary, type ShiftSummary } from '../calc/shiftSummary';
 import { lineTotals } from '../calc/tab';
 import { type SoldLine, soldLines } from '../calc/sold';
@@ -18,6 +25,25 @@ export interface ReportData {
   items: readonly TabItem[];
   payments: readonly Payment[];
   refunds: readonly Refund[];
+  /**
+   * Tabs not closed in these shifts that may have lines ordered in them (still
+   * open, or paid later), with their lines: the hour charts count them too.
+   */
+  extraTabs?: readonly Tab[];
+  extraItems?: readonly TabItem[];
+}
+
+/** When the period's first shift opened: tabs opened before it are carried over. */
+export function periodStart(shifts: readonly Pick<Shift, 'opened_at'>[]): number {
+  return shifts.length ? Math.min(...shifts.map((s) => Date.parse(s.opened_at))) : Infinity;
+}
+
+function inShifts(shifts: readonly Pick<Shift, 'opened_at' | 'closed_at'>[]): (at: string) => boolean {
+  const windows = shifts.map((s) => [Date.parse(s.opened_at), s.closed_at === null ? Infinity : Date.parse(s.closed_at)] as const);
+  return (at) => {
+    const t = Date.parse(at);
+    return windows.some(([a, b]) => t >= a && t < b);
+  };
 }
 
 function itemsByTab(items: readonly TabItem[]): Map<string, TabItem[]> {
@@ -42,11 +68,33 @@ export function reportLines(data: Pick<ReportData, 'tabs' | 'items'>): SoldLine[
   return lines;
 }
 
-/** Lines of the tabs paid (closed) in the data's shifts, whenever they were taken. */
+/**
+ * Lines of the tabs paid (closed) in the data's shifts that were also ordered
+ * in them (2026-12-30): a carried-over tab's earlier lines count on their own
+ * days. Lines ordered here on tabs paid elsewhere are `onAccount`'s.
+ */
 export function periodLines(data: Pick<ReportData, 'tabs' | 'items' | 'shifts'>): SoldLine[] {
   const ids = new Set(data.shifts.map((s) => s.id));
   const paid = new Set(data.tabs.filter((t) => t.status === 'paid' && t.closed_shift_id && ids.has(t.closed_shift_id)).map((t) => t.id));
-  return reportLines(data).filter((l) => paid.has(l.tabId));
+  const ordered = inShifts(data.shifts);
+  return reportLines(data).filter((l) => paid.has(l.tabId) && ordered(l.at));
+}
+
+const orderCache = new WeakMap<object, SoldLine[]>();
+
+/**
+ * Everything ordered while the data's shifts were open, paid or not (the hour
+ * charts, "Ne zaman yoğunuz?"): lines of the loaded tabs and of `extraTabs`.
+ */
+export function orderLines(data: Pick<ReportData, 'tabs' | 'items' | 'shifts' | 'extraTabs' | 'extraItems'>): SoldLine[] {
+  let lines = orderCache.get(data);
+  if (lines) return lines;
+  const tabs = new Map([...data.tabs, ...(data.extraTabs ?? [])].map((t) => [t.id, t]));
+  const items = new Map([...data.items, ...(data.extraItems ?? [])].map((i) => [i.id, i]));
+  const ordered = inShifts(data.shifts);
+  lines = soldLines([...tabs.values()], [...items.values()]).filter((l) => ordered(l.at));
+  orderCache.set(data, lines);
+  return lines;
 }
 
 /** One shift's summary from the synced rows (same rules as the POS close screen). */
@@ -107,25 +155,32 @@ export function periodTotals(data: ReportData): PeriodTotals {
 export interface PeriodSales {
   /** Ciro (payments − refunds), as in periodTotals. */
   revenue: Kurus;
-  /** Tabs paid, as periodTotals.salesCount. */
+  /**
+   * Tabs paid, not counting tabs carried over from before the period
+   * (2026-12-30: an old tab paid today is not one of today's sales).
+   */
   sales: number;
+  /** Σ total of those tabs (hesap başı = salesTotal / sales). */
+  salesTotal: Kurus;
 }
 
 /**
  * Ciro and sales of the data's shifts up to an instant (Raporlar kıyası,
  * 2026-11-22): an unfinished period is compared with the same stretch of the
- * one before ("geçen Cumartesi aynı saate kadar"). No cutoff = the whole period,
- * equal to periodTotals' revenue and salesCount.
+ * one before ("geçen Cumartesi aynı saate kadar"). No cutoff = the whole period.
  */
 export function periodSales(data: ReportData, cutoff?: string): PeriodSales {
   const end = cutoff ? Date.parse(cutoff) : Infinity;
   const ids = new Set(data.shifts.map((s) => s.id));
+  const start = periodStart(data.shifts);
   const before = (iso: string | null) => iso !== null && Date.parse(iso) < end;
   const revenue =
     sumKurus(data.payments.filter((p) => ids.has(p.shift_id) && before(p.paid_at)).map((p) => p.amount)) -
     sumKurus(data.refunds.filter((r) => ids.has(r.shift_id) && before(r.created_at)).map((r) => r.amount));
-  const sales = data.tabs.filter((t) => t.status === 'paid' && t.closed_shift_id && ids.has(t.closed_shift_id) && before(t.closed_at)).length;
-  return { revenue, sales };
+  const sold = data.tabs.filter(
+    (t) => t.status === 'paid' && t.closed_shift_id && ids.has(t.closed_shift_id) && before(t.closed_at) && Date.parse(t.opened_at) >= start,
+  );
+  return { revenue, sales: sold.length, salesTotal: sumKurus(sold.map((t) => t.total ?? 0)) };
 }
 
 export type Granularity = 'day' | 'week' | 'month';

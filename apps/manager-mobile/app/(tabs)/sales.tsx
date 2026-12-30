@@ -1,11 +1,11 @@
-import { formatTL, sumKurus, todayIstanbul } from '@crumble/shared';
+import { formatTL, istanbulDay, periodStart, sumKurus, todayIstanbul } from '@crumble/shared';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { DayPicker } from '../../components/pickers';
 import { Badge, type BadgeTone, Card, Empty, Label, Row, Screen, styles } from '../../components/ui';
 import { loadCatalog, loadReportData } from '../../lib/data';
-import { formatTime, tabLabel } from '../../lib/format';
+import { formatShortDay, formatTime, tabLabel } from '../../lib/format';
 import { useLive } from '../../lib/useLive';
 
 /** Satışlar (plan §6.2): sales of a day, newest first, with how they were paid. */
@@ -35,7 +35,24 @@ export default function Sales() {
           return { tab, label: tabLabel(tab, data[1].tables), tone, status };
         })
     : [];
-  const paid = rows.filter((r) => r.tab.status === 'paid');
+  // Tabs opened before this day and paid on it are not the day's own sales
+  // (kullanıcı 2026-12-30): listed apart, out of the count and the total.
+  const start = data ? periodStart(data[0].shifts) : Infinity;
+  const isOld = (r: (typeof rows)[number]) => Date.parse(r.tab.opened_at) < start;
+  const own = rows.filter((r) => !isOld(r));
+  const old = rows.filter(isOld);
+  const paid = own.filter((r) => r.tab.status === 'paid');
+  const row = ({ tab, label, tone, status }: (typeof rows)[number], carried = false) => (
+    <Row
+      key={tab.id}
+      left={`${formatTime(tab.closed_at!)} · ${label}`}
+      sub={carried ? `${formatShortDay(istanbulDay(tab.opened_at))} açıldı` : undefined}
+      right={tab.status === 'void' ? '—' : formatTL(tab.total ?? 0)}
+      badge={<Badge tone={tone}>{status}</Badge>}
+      onPress={() => router.push(`/sale/${tab.id}`)}
+      testID={carried ? 'sale-row-old' : 'sale-row'}
+    />
+  );
 
   return (
     <Screen title="Satışlar" refreshing={refreshing} onRefresh={() => void reload()} error={error}>
@@ -47,22 +64,21 @@ export default function Sales() {
         </Text>
       </Card>
       <Card style={{ paddingVertical: 4 }}>
-        {rows.map(({ tab, label, tone, status }) => (
-          <Row
-            key={tab.id}
-            left={`${formatTime(tab.closed_at!)} · ${label}`}
-            right={tab.status === 'void' ? '—' : formatTL(tab.total ?? 0)}
-            badge={<Badge tone={tone}>{status}</Badge>}
-            onPress={() => router.push(`/sale/${tab.id}`)}
-            testID="sale-row"
-          />
-        ))}
-        {data && rows.length === 0 && (
+        {own.map((r) => row(r))}
+        {data && own.length === 0 && (
           <View>
             <Empty text="Bu gün satış yok." />
           </View>
         )}
       </Card>
+      {old.length > 0 && (
+        <>
+          <Label>Önceden açık kalan, bu gün kapanan hesaplar</Label>
+          <Card style={{ paddingVertical: 4 }}>
+            {old.map((r) => row(r, true))}
+          </Card>
+        </>
+      )}
     </Screen>
   );
 }
