@@ -1019,7 +1019,7 @@ function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) 
               <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>{y.year}</Text>
               <Text style={styles.rowSub}>
                 {y.months} ay · ortalama {formatTL(Math.round(y.revenue / Math.max(1, y.months)))}
-                {y.change !== null ? ` · önceki yıla göre ${y.change >= 0 ? '+' : '−'}%${Math.abs(y.change)}${y.compared < y.months ? ` (${y.compared} ay)` : ''}` : ''}
+                {y.change !== null && y.compared === y.months ? ` · önceki yıla göre ${y.change >= 0 ? '+' : '−'}%${Math.abs(y.change)}` : ''}
               </Text>
             </View>
             <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>{formatTL(y.revenue)}</Text>
