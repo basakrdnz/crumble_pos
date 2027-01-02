@@ -6,6 +6,11 @@
 import {
   addDays,
   type CiroSplit,
+  allMonths,
+  type NarposMonth,
+  narposMonth,
+  yearTotals,
+  voidDetails,
   ciroSplit,
   type Day,
   dayBounds,
@@ -36,7 +41,7 @@ import { colors, heat } from '../../components/theme';
 import { Card, Columns, Empty, HeatGrid, Label, Row, Screen, Section, Segmented, styles } from '../../components/ui';
 import { type DayRange, presetRanges, RangeSheet } from '../../components/RangePicker';
 import { type Catalog, loadCarried, loadCatalog, loadOnAccount, loadReportData, loadShifts } from '../../lib/data';
-import { formatShortDay, tabLabel } from '../../lib/format';
+import { formatShortDay, formatTime, tabLabel } from '../../lib/format';
 import { sharePdf } from '../../lib/share';
 import { useLive } from '../../lib/useLive';
 
@@ -297,6 +302,56 @@ function Diff({ cur, prev, money, onDark }: { cur: number; prev: number; money?:
   return <Text style={{ color, fontWeight: '800', fontSize: onDark ? 15 : 12 }}>{text}</Text>;
 }
 
+function NarposCompare({ label, cur, n }: { label: string; cur: Kurus; n: NarposMonth }) {
+  return (
+    <>
+      <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted }}>{label}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
+        <Text style={{ fontSize: 18, fontWeight: '800', color: '#fff' }}>{formatTL(n.revenue)}</Text>
+        <Diff cur={cur} prev={n.revenue} money onDark />
+      </View>
+    </>
+  );
+}
+
+/** A month before this system: only what the old app's screenshots showed. */
+function NarposMonthCard({ p, month, prev }: { p: Period; month: NarposMonth; prev: ReportData }) {
+  const before = prev.shifts.length ? { revenue: periodSales(prev).revenue, label: monthTitle(p.prev.from) } : narposMonth(p.prev.from) ? { revenue: narposMonth(p.prev.from)!.revenue, label: monthTitle(p.prev.from) } : null;
+  const lastYear = narposMonth(`${Number(p.from.slice(0, 4)) - 1}${p.from.slice(4)}`);
+  return (
+    <>
+      <View style={{ backgroundColor: colors.forest, borderRadius: 18, padding: 18 }} testID="narpos-month">
+        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.forestMuted }}>Ayın cirosu</Text>
+        <Text style={{ fontSize: 38, fontWeight: '800', color: '#fff', marginTop: 2 }} testID="reports-revenue" numberOfLines={1} adjustsFontSizeToFit>
+          {formatTL(month.revenue)}
+        </Text>
+        <Text style={{ fontSize: 12, fontWeight: '600', color: colors.forestMuted, marginTop: 4 }}>
+          Eski kasa (Narpos) ekran görüntüsünden{month.exact ? '' : ', 100 TL’ye yuvarlanmış'}. Bu sistem 3 Kasım 2026'da başladı.
+        </Text>
+        {before && (
+          <View style={{ marginTop: 14, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }}>
+            <NarposCompare label={`Önceki ay, ${before.label}`} cur={month.revenue} n={{ month: p.prev.from, revenue: before.revenue, exact: true }} />
+          </View>
+        )}
+        {lastYear && (
+          <View style={{ marginTop: 8, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }}>
+            <NarposCompare label={`Geçen yıl, ${monthTitle(lastYear.month)}`} cur={month.revenue} n={lastYear} />
+          </View>
+        )}
+      </View>
+      {(month.takeaway || month.online || month.bestDay || month.note) && (
+        <Box title="Ekran görüntüsünde olanlar">
+          {month.takeaway ? <Line left="Gel Al" right={formatTL(month.takeaway)} /> : null}
+          {month.online ? <Line left="Online" right={formatTL(month.online)} /> : null}
+          {month.bestDay ? <Line left="En yüksek gün" right={formatTL(month.bestDay)} /> : null}
+          {month.note ? <Line left="Not" sub={month.note} right="" /> : null}
+        </Box>
+      )}
+      <Empty text="Bu ayın satış, saat ve ürün ayrıntısı eski kasada kaldı." />
+    </>
+  );
+}
+
 function Box({ title, note, children, testID }: { title: string; note?: string; children: ReactNode; testID?: string }) {
   return (
     <Card>
@@ -349,11 +404,18 @@ function Report({
 }) {
   const [allProducts, setAllProducts] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
+  if (cur.shifts.length === 0 && p.grain === 'month' && narposMonth(p.from)) {
+    return <NarposMonthCard p={p} month={narposMonth(p.from)!} prev={prev} />;
+  }
   if (cur.shifts.length === 0) {
     return <Empty text={p.grain === 'day' ? 'Bu gün kasa açılmadı.' : 'Bu dönemde kasa açılmadı.'} />;
   }
   const totals = periodTotals(cur);
   const hasPrev = prev.shifts.length > 0;
+  // Narpos dönemi (2027-01-02): the month before this system and the same
+  // month last year come from the old app's monthly ciro.
+  const narposPrev = p.grain === 'month' && !hasPrev ? narposMonth(p.prev.from) : undefined;
+  const lastYear = p.grain === 'month' ? narposMonth(`${Number(p.from.slice(0, 4)) - 1}${p.from.slice(4)}`) : undefined;
   const before = periodSales(prev, cutoffFor(p, today));
   // Sales are the period's own orders: a tab carried over from before and paid
   // now is not one (2026-12-30). Hesap başı = the average of those tabs.
@@ -401,10 +463,17 @@ function Report({
               <Text style={{ fontSize: 18, fontWeight: '800', color: '#fff' }}>{formatTL(before.revenue)}</Text>
               <Diff cur={totals.revenue} prev={before.revenue} money onDark />
             </View>
+          ) : narposPrev ? (
+            <NarposCompare label={`${monthTitle(p.prev.from)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={narposPrev} />
           ) : (
             <Text style={{ fontSize: 14, fontWeight: '700', color: '#fff', marginTop: 4 }}>O dönemde kasa açılmamış, karşılaştıracak veri yok.</Text>
           )}
         </View>
+        {lastYear && (
+          <View style={{ marginTop: 8, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }} testID="reports-last-year">
+            <NarposCompare label={`Geçen yıl ${monthTitle(lastYear.month)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={lastYear} />
+          </View>
+        )}
       </View>
 
       <View style={styles.grid}>
@@ -493,7 +562,7 @@ function Report({
 
       <Box title="Cirodan düşenler">
         <Line left="İndirim" sub="%10, %15 ve elle yazılan sepet indirimleri" right={formatTL(totals.discount)} />
-        <Line left="İptal" sub="Masadan çıkarılan ürün ve iptal edilen hesap" right={formatTL(totals.void)} />
+        <VoidRows cur={cur} catalog={catalog} total={totals.void} />
         <Line left="İade" sub="Ödendikten sonra geri verilen para" right={formatTL(totals.refunds)} />
         <Line left="Fiyatı değiştirilen" sub="Kasada menü fiyatının altında satılan" right={formatTL(totals.priceChange)} />
         {totals.comp > 0 && <Line left="İkram" sub="Eski kayıtlar" right={formatTL(totals.comp)} />}
@@ -598,6 +667,43 @@ function CiroSplitRows({ p, split, catalog }: { p: Period; split: CiroSplit; cat
         </Pressable>
       ))}
     </View>
+  );
+}
+
+/**
+ * İptal ayrıntısı (kullanıcı 2026-12-30): tap İptal to see which tab, what,
+ * how many and when; a big number can be explained from the phone.
+ */
+function VoidRows({ cur, catalog, total }: { cur: ReportData; catalog: Catalog; total: Kurus }) {
+  const [open, setOpen] = useState(false);
+  const detail = open ? voidDetails(cur) : null;
+  return (
+    <>
+      <Pressable onPress={() => total > 0 && setOpen(!open)} accessibilityRole="button" testID="void-toggle">
+        <Line
+          left="İptal"
+          sub={total > 0 ? `Masadan çıkarılan ürün ve iptal edilen hesap · ${open ? 'gizle' : 'ayrıntı için dokun'}` : 'Masadan çıkarılan ürün ve iptal edilen hesap'}
+          right={`${formatTL(total)}${total > 0 ? (open ? '  ˄' : '  ˅') : ''}`}
+        />
+      </Pressable>
+      {detail?.entries.map((e) => (
+        <View key={e.tab.id} style={{ paddingLeft: 12, paddingBottom: 6 }} testID="void-entry">
+          <SubLine
+            left={`${tabLabel(e.tab, catalog.tables)} · ${e.cancelled ? 'hesap iptal edildi' : 'ürün çıkarıldı'}`}
+            sub={`${formatShortDay(istanbulDay(e.lines[0]!.at))} ${formatTime(e.lines[0]!.at)}`}
+            right={formatTL(e.amount)}
+            onPress={() => router.push(`/sale/${e.tab.id}`)}
+          />
+          {e.lines.map((l, i) => (
+            <Text key={i} style={[styles.rowSub, { paddingLeft: 24 }]} testID="void-line">
+              {l.quantity} × {l.name} · {formatTL(l.amount)}
+              {e.cancelled ? '' : ` · ${formatTime(l.at)}`}
+              {l.reason ? ` · ${l.reason}` : ''}
+            </Text>
+          ))}
+        </View>
+      ))}
+    </>
   );
 }
 
@@ -894,42 +1000,68 @@ function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) 
     [],
     { key: 'months' },
   );
-  if (!data) return null;
-  const months = revenueSeries(data, 'month');
-  if (months.length === 0) return null;
+  // Narpos dönemi (2027-01-02): the old app's months too, and year totals.
+  const months = allMonths(
+    data ? revenueSeries(data, 'month').map((m) => ({ key: m.key, revenue: m.totals.revenue, sales: m.totals.salesCount })) : [],
+  );
+  const years = yearTotals(months);
   return (
-    <Section title="Aylar">
-      <Label>Bir aya dokun, o ayın raporu açılır.</Label>
-      {[...months].reverse().map((m) => {
-        const i = months.indexOf(m);
-        const prev = i > 0 ? months[i - 1]!.totals.revenue : null;
-        return (
-          <Pressable key={m.key} onPress={() => onPick(m.key)} accessibilityRole="button" testID="month-row">
-            <View
-              style={{
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                paddingVertical: 10,
-                paddingHorizontal: 12,
-                borderRadius: 12,
-                backgroundColor: m.key === current ? colors.accentSoft : colors.panel,
-                marginTop: 6,
-              }}
-            >
-              <View>
-                <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>{monthTitle(m.key)}</Text>
-                <Text style={styles.rowSub}>
-                  {m.totals.salesCount} satış
-                  {prev !== null && prev > 0 ? ' · önceki aya göre ' : ''}
-                  {prev !== null && prev > 0 ? <Diff cur={m.totals.revenue} prev={prev} money /> : null}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>{formatTL(m.totals.revenue)}</Text>
+    <>
+      <Section title="Yıllar">
+        <Label>Her yıl, önceki yılın aynı aylarıyla kıyaslanır.</Label>
+        {[...years].reverse().map((y) => (
+          <View
+            key={y.year}
+            testID="year-row"
+            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: colors.panel, marginTop: 6 }}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>{y.year}</Text>
+              <Text style={styles.rowSub}>
+                {y.months} ay · ortalama {formatTL(Math.round(y.revenue / Math.max(1, y.months)))}
+                {y.change !== null ? ` · önceki yıla göre ${y.change >= 0 ? '+' : '−'}%${Math.abs(y.change)}${y.compared < y.months ? ` (${y.compared} ay)` : ''}` : ''}
+              </Text>
             </View>
-          </Pressable>
-        );
-      })}
-    </Section>
+            <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>{formatTL(y.revenue)}</Text>
+          </View>
+        ))}
+      </Section>
+      <Section title="Aylar">
+        <Label>Bir aya dokun, o ayın raporu açılır. "Narpos" yazanlar eski kasadan.</Label>
+        {[...months].reverse().map((m, idx, list) => {
+          // The running month is not compared with whole months.
+          const running = m.month === monthStart(todayIstanbul());
+          const prev = running ? null : (list[idx + 1]?.revenue ?? null);
+          const lastYear = running ? undefined : months.find((x) => x.month === `${Number(m.month.slice(0, 4)) - 1}${m.month.slice(4)}`);
+          return (
+            <Pressable key={m.month} onPress={() => onPick(m.month)} accessibilityRole="button" testID="month-row">
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  paddingVertical: 10,
+                  paddingHorizontal: 12,
+                  borderRadius: 12,
+                  backgroundColor: m.month === current ? colors.accentSoft : colors.panel,
+                  marginTop: 6,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>{monthTitle(m.month)}</Text>
+                  <Text style={styles.rowSub}>
+                    {m.source === 'narpos' ? 'Narpos' : `${m.sales} satış`}
+                    {prev !== null && prev > 0 ? ' · önceki ay ' : ''}
+                    {prev !== null && prev > 0 ? <Diff cur={m.revenue} prev={prev} money /> : null}
+                    {lastYear ? ` · geçen yıl ${lastYear.revenue <= m.revenue ? '+' : '−'}%${Math.abs(percentChange(m.revenue, lastYear.revenue) ?? 0)}` : ''}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>{formatTL(m.revenue)}</Text>
+              </View>
+            </Pressable>
+          );
+        })}
+      </Section>
+    </>
   );
 }
