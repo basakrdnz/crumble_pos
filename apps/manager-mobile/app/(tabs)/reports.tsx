@@ -5,13 +5,11 @@
 // month; an unfinished period against the same stretch of the one before.
 import {
   addDays,
-  type CiroSplit,
   allMonths,
   type NarposMonth,
   narposMonth,
   yearTotals,
   voidDetails,
-  ciroSplit,
   type Day,
   dayBounds,
   daysBetween,
@@ -41,7 +39,7 @@ import { colors, heat } from '../../components/theme';
 import { Card, Columns, Empty, HeatGrid, Label, Row, Screen, Section, Segmented, styles } from '../../components/ui';
 import { type DayRange, presetRanges, RangeSheet } from '../../components/RangePicker';
 import { Sheet, sheetStyles } from '../../components/Menu';
-import { type Catalog, loadCarried, loadCatalog, loadOnAccount, loadReportData, loadShifts } from '../../lib/data';
+import { type Catalog, loadCatalog, loadOnAccount, loadReportData, loadShifts } from '../../lib/data';
 import { formatShortDay, formatTime, tabLabel } from '../../lib/format';
 import { sharePdf } from '../../lib/share';
 import { useLive } from '../../lib/useLive';
@@ -194,14 +192,13 @@ export default function Reports() {
   const { data, error, refreshing, reload, loading } = useLive(
     async () => {
       const [cur, prev, catalog] = await Promise.all([loadReportData(p.from, p.to), loadReportData(p.prev.from, p.prev.to), loadCatalog()]);
-      const [acc, prevAcc, carried] = await Promise.all([loadOnAccount(cur.shifts), loadOnAccount(prev.shifts), loadCarried(cur)]);
+      const [acc, prevAcc] = await Promise.all([loadOnAccount(cur.shifts), loadOnAccount(prev.shifts)]);
       return {
         // Orders not paid in the period count in its hour charts (2026-12-30).
         cur: { ...cur, extraTabs: acc.tabs, extraItems: acc.items },
         prev: { ...prev, extraTabs: prevAcc.tabs, extraItems: prevAcc.items },
         catalog,
         account: acc.account,
-        split: ciroSplit(cur, carried),
       };
     },
     [grain, anchor, range.from, range.to],
@@ -254,7 +251,7 @@ export default function Reports() {
         </Pressable>
       )}
       {data ? (
-        <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} account={data.account} split={data.split} go={go} />
+        <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} account={data.account} go={go} />
       ) : loading && !error ? (
         <View style={{ paddingVertical: 48, alignItems: 'center' }} testID="report-loading">
           <ActivityIndicator color={colors.accent} />
@@ -429,7 +426,6 @@ function Report({
   prev,
   catalog,
   account,
-  split,
   go,
 }: {
   p: Period;
@@ -438,7 +434,6 @@ function Report({
   prev: ReportData;
   catalog: Catalog;
   account: OnAccount;
-  split: CiroSplit;
   go(g: Grain, day: Day): void;
 }) {
   const [allProducts, setAllProducts] = useState(false);
@@ -494,7 +489,6 @@ function Report({
             ? 'Bu gün alınan ödemeler. Açık hesap, ödendiği günün cirosuna girer.'
             : `Günlük ortalama ${formatTL(Math.round(totals.revenue / Math.max(1, openDays)))} · ${openDays} gün açık`}
         </Text>
-        {split.carried > 0 && <CiroSplitRows p={p} split={split} catalog={catalog} />}
         <CompareBox first testID="reports-compare" onPress={p.grain !== 'range' ? () => go(p.grain as 'day' | 'week' | 'month', p.prev.from) : undefined}>
           <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted }}>{p.prevLabel}</Text>
           {hasPrev ? (
@@ -634,12 +628,6 @@ function Report({
                 paid: r.tab.closed_at ? formatShortDay(istanbulDay(r.tab.closed_at)) : undefined,
               })),
             },
-            split: {
-              fresh: split.fresh,
-              carried: split.carried,
-              ownLabel: ownOrdersLabel(p),
-              tabs: split.tabs.map((x) => ({ label: tabLabel(x.tab, catalog.tables), amount: x.amount })),
-            },
             now: new Date().toISOString(),
             from: p.from,
             to: p.to,
@@ -675,53 +663,6 @@ function Report({
  * Kullanıcı 2026-12-18: what was given out on account in this period and is
  * not in its ciro (tab still open, or paid on a later day).
  */
-/**
- * Ciro ayrımı (kullanıcı 2026-12-30): an old tab paid in this period made the
- * ciro look bigger. The money for the period's own orders and the money for
- * tabs carried over from before, each on its own row.
- */
-function ownOrdersLabel(p: Period): string {
-  if (p.grain === 'day' || p.from === p.to) return p.from === todayIstanbul() ? 'Bugün alınan siparişler' : 'Bu gün alınan siparişler';
-  return p.grain === 'week' ? 'Bu hafta alınan siparişler' : p.grain === 'month' ? 'Bu ay alınan siparişler' : 'Bu aralıkta alınan siparişler';
-}
-
-function CiroSplitRows({ p, split, catalog }: { p: Period; split: CiroSplit; catalog: Catalog }) {
-  const own = ownOrdersLabel(p);
-  const row = { flexDirection: 'row', justifyContent: 'space-between', gap: 8 } as const;
-  const label = { flex: 1, fontSize: 13, fontWeight: '700', color: colors.forestMuted } as const;
-  const value = { fontSize: 14, fontWeight: '800', color: '#fff' } as const;
-  // One line; the tabs open on tap (kullanıcı 2027-01-02: a month can list many).
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={{ marginTop: 12, gap: 6 }} testID="ciro-split">
-      <View style={row}>
-        <Text style={label}>{own}</Text>
-        <Text style={value} testID="ciro-fresh">{formatTL(split.fresh)}</Text>
-      </View>
-      <Pressable style={row} onPress={() => setOpen(!open)} accessibilityRole="button" testID="ciro-carried-toggle">
-        <Text style={label}>
-          Önceden açık kalan hesaplardan
-          <Text style={{ fontWeight: '600' }}>{` · ${split.tabs.length} hesap ${open ? '˄' : '˅'}`}</Text>
-        </Text>
-        <Text style={value} testID="ciro-carried">{formatTL(split.carried)}</Text>
-      </Pressable>
-      {open && split.tabs.map((t) => (
-        <Pressable
-          key={t.tab.id}
-          onPress={() => router.push(t.tab.status === 'open' ? `/tab/${t.tab.id}` : `/sale/${t.tab.id}`)}
-          accessibilityRole="button"
-          style={[row, { paddingLeft: 12 }]}
-        >
-          <Text style={[label, { fontWeight: '600' }]}>
-            {tabLabel(t.tab, catalog.tables)} · ilk sipariş {formatShortDay(t.since)}
-          </Text>
-          <Text style={[label, { flex: 0 }]}>{formatTL(t.amount)}  ›</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 /**
  * İptal ayrıntısı (kullanıcı 2026-12-30): tap İptal to see which tab, what,
  * how many and when; a big number can be explained from the phone.
