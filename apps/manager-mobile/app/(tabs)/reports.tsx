@@ -245,6 +245,11 @@ export default function Reports() {
         </Pressable>
         <StepButton label="›" a11y="Sonraki" disabled={!canNext} onPress={() => canNext && move(1)} />
       </View>
+      {grain !== 'range' && !p.ongoing && (
+        <Pressable onPress={() => go(grain, today)} accessibilityRole="button" testID="report-back-now" style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 14, borderRadius: 999, backgroundColor: colors.accentSoft }}>
+          <Text style={{ color: colors.accent, fontWeight: '800', fontSize: 13 }}>{grain === 'day' ? 'Bugüne dön' : grain === 'week' ? 'Bu haftaya dön' : 'Bu aya dön'}</Text>
+        </Pressable>
+      )}
       {data ? (
         <Report p={p} today={today} cur={data.cur} prev={data.prev} catalog={data.catalog} account={data.account} split={data.split} go={go} />
       ) : loading && !error ? (
@@ -302,6 +307,22 @@ function Diff({ cur, prev, money, onDark }: { cur: number; prev: number; money?:
   return <Text style={{ color, fontWeight: '800', fontSize: onDark ? 15 : 12 }}>{text}</Text>;
 }
 
+/** A comparison box; tapping it opens that period (kullanıcı 2027-01-02). */
+function CompareBox({ onPress, children, testID, first }: { onPress?: () => void; children: ReactNode; testID?: string; first?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      testID={testID}
+      style={({ pressed }) => ({ marginTop: first ? 14 : 8, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12, opacity: pressed ? 0.7 : 1 })}
+    >
+      {children}
+      {onPress ? <Text style={{ position: 'absolute', right: 12, top: 10, fontSize: 14, fontWeight: '800', color: colors.forestMuted }}>›</Text> : null}
+    </Pressable>
+  );
+}
+
 function NarposCompare({ label, cur, n }: { label: string; cur: Kurus; n: NarposMonth }) {
   return (
     <>
@@ -315,7 +336,7 @@ function NarposCompare({ label, cur, n }: { label: string; cur: Kurus; n: Narpos
 }
 
 /** A month before this system: only what the old app's screenshots showed. */
-function NarposMonthCard({ p, month, prev }: { p: Period; month: NarposMonth; prev: ReportData }) {
+function NarposMonthCard({ p, month, prev, go }: { p: Period; month: NarposMonth; prev: ReportData; go(g: 'month', day: Day): void }) {
   const before = prev.shifts.length ? { revenue: periodSales(prev).revenue, label: monthTitle(p.prev.from) } : narposMonth(p.prev.from) ? { revenue: narposMonth(p.prev.from)!.revenue, label: monthTitle(p.prev.from) } : null;
   const lastYear = narposMonth(`${Number(p.from.slice(0, 4)) - 1}${p.from.slice(4)}`);
   return (
@@ -329,14 +350,14 @@ function NarposMonthCard({ p, month, prev }: { p: Period; month: NarposMonth; pr
           Eski kasa (Narpos) ekran görüntüsünden{month.exact ? '' : ', 100 TL’ye yuvarlanmış'}. Bu sistem 3 Kasım 2026'da başladı.
         </Text>
         {before && (
-          <View style={{ marginTop: 14, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }}>
+          <CompareBox first onPress={() => go('month', p.prev.from)}>
             <NarposCompare label={`Önceki ay, ${before.label}`} cur={month.revenue} n={{ month: p.prev.from, revenue: before.revenue, exact: true }} />
-          </View>
+          </CompareBox>
         )}
         {lastYear && (
-          <View style={{ marginTop: 8, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }}>
+          <CompareBox testID="narpos-last-year" onPress={() => go('month', lastYear.month)}>
             <NarposCompare label={`Geçen yıl, ${monthTitle(lastYear.month)}`} cur={month.revenue} n={lastYear} />
-          </View>
+          </CompareBox>
         )}
       </View>
       {(month.takeaway || month.online || month.bestDay || month.note) && (
@@ -405,7 +426,7 @@ function Report({
   const [allProducts, setAllProducts] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
   if (cur.shifts.length === 0 && p.grain === 'month' && narposMonth(p.from)) {
-    return <NarposMonthCard p={p} month={narposMonth(p.from)!} prev={prev} />;
+    return <NarposMonthCard p={p} month={narposMonth(p.from)!} prev={prev} go={go} />;
   }
   if (cur.shifts.length === 0) {
     return <Empty text={p.grain === 'day' ? 'Bu gün kasa açılmadı.' : 'Bu dönemde kasa açılmadı.'} />;
@@ -456,7 +477,7 @@ function Report({
             : `Günlük ortalama ${formatTL(Math.round(totals.revenue / Math.max(1, openDays)))} · ${openDays} gün açık`}
         </Text>
         {split.carried > 0 && <CiroSplitRows p={p} split={split} catalog={catalog} />}
-        <View style={{ marginTop: 14, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }} testID="reports-compare">
+        <CompareBox first testID="reports-compare" onPress={p.grain !== 'range' ? () => go(p.grain as 'day' | 'week' | 'month', p.prev.from) : undefined}>
           <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted }}>{p.prevLabel}</Text>
           {hasPrev ? (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
@@ -468,11 +489,11 @@ function Report({
           ) : (
             <Text style={{ fontSize: 14, fontWeight: '700', color: '#fff', marginTop: 4 }}>O dönemde kasa açılmamış, karşılaştıracak veri yok.</Text>
           )}
-        </View>
+        </CompareBox>
         {lastYear && (
-          <View style={{ marginTop: 8, backgroundColor: colors.forestChip, borderRadius: 12, padding: 12 }} testID="reports-last-year">
+          <CompareBox testID="reports-last-year" onPress={() => go('month', lastYear.month)}>
             <NarposCompare label={`Geçen yıl ${monthTitle(lastYear.month)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={lastYear} />
-          </View>
+          </CompareBox>
         )}
       </View>
 
@@ -1019,7 +1040,7 @@ function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) 
               <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>{y.year}</Text>
               <Text style={styles.rowSub}>
                 {y.months} ay · ortalama {formatTL(Math.round(y.revenue / Math.max(1, y.months)))}
-                {y.change !== null && y.compared === y.months ? ` · önceki yıla göre ${y.change >= 0 ? '+' : '−'}%${Math.abs(y.change)}` : ''}
+                {y.change !== null && y.compared === y.months && String(y.year) !== todayIstanbul().slice(0, 4) ? ` · önceki yıla göre ${y.change >= 0 ? '+' : '−'}%${Math.abs(y.change)}` : ''}
               </Text>
             </View>
             <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>{formatTL(y.revenue)}</Text>
