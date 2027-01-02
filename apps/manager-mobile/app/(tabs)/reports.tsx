@@ -347,11 +347,7 @@ function NarposCompare({ label, cur, n, running }: { label: string; cur: Kurus; 
       <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted, paddingRight: 14 }}>{label}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, columnGap: 8 }}>
         <Text style={{ fontSize: 18, fontWeight: '800', color: '#fff' }}>{formatTL(n.revenue)}</Text>
-        {running ? (
-          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted, flexShrink: 1, textAlign: 'right' }}>ay bitince kıyaslanır</Text>
-        ) : (
-          <Diff cur={cur} prev={n.revenue} money onDark />
-        )}
+        {running ? null : <Diff cur={cur} prev={n.revenue} money onDark />}
       </View>
     </>
   );
@@ -512,9 +508,17 @@ function Report({
             <Text style={{ fontSize: 14, fontWeight: '700', color: '#fff', marginTop: 4 }}>O dönemde kasa açılmamış, karşılaştıracak veri yok.</Text>
           )}
         </CompareBox>
-        {lastYear && (
+        {lastYear && p.ongoing && (
+          // Süren ay (kullanıcı 2027-01-02): just last year's total, one small line.
+          <Pressable onPress={() => go('month', lastYear.month)} accessibilityRole="button" testID="reports-last-year" style={{ marginTop: 10 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted }}>
+              Geçen yıl {monthName(lastYear.month)}: {formatTL(lastYear.revenue)} ›
+            </Text>
+          </Pressable>
+        )}
+        {lastYear && !p.ongoing && (
           <CompareBox testID="reports-last-year" onPress={() => go('month', lastYear.month)}>
-            <NarposCompare label={`Geçen yıl ${monthTitle(lastYear.month)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={lastYear} running={p.ongoing} />
+            <NarposCompare label={`Geçen yıl ${monthTitle(lastYear.month)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={lastYear} />
           </CompareBox>
         )}
       </View>
