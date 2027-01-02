@@ -40,6 +40,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { colors, heat } from '../../components/theme';
 import { Card, Columns, Empty, HeatGrid, Label, Row, Screen, Section, Segmented, styles } from '../../components/ui';
 import { type DayRange, presetRanges, RangeSheet } from '../../components/RangePicker';
+import { Sheet, sheetStyles } from '../../components/Menu';
 import { type Catalog, loadCarried, loadCatalog, loadOnAccount, loadReportData, loadShifts } from '../../lib/data';
 import { formatShortDay, formatTime, tabLabel } from '../../lib/format';
 import { sharePdf } from '../../lib/share';
@@ -179,6 +180,7 @@ export default function Reports() {
   const [anchor, setAnchor] = useState<Day>(todayIstanbul());
   const [range, setRange] = useState<DayRange>(() => presetRanges(todayIstanbul())[0]![1]);
   const [picking, setPicking] = useState(false);
+  const [pickingMonth, setPickingMonth] = useState(false);
   const { data: shiftDays } = useLive(async () => new Set((await loadShifts(400)).map((sh) => istanbulDay(sh.opened_at))), [], { key: 'shift-days' });
   // Raporlar always opens on today (kullanıcı 2026-11-21).
   useFocusEffect(
@@ -233,13 +235,14 @@ export default function Reports() {
         <StepButton label="‹" a11y="Önceki" onPress={() => move(-1)} />
         <Pressable
           style={{ flex: 1, alignItems: 'center' }}
-          onPress={() => grain === 'range' && setPicking(true)}
-          disabled={grain !== 'range'}
-          accessibilityRole={grain === 'range' ? 'button' : undefined}
+          onPress={() => (grain === 'range' ? setPicking(true) : grain === 'month' ? setPickingMonth(true) : undefined)}
+          disabled={grain !== 'range' && grain !== 'month'}
+          accessibilityRole={grain === 'range' || grain === 'month' ? 'button' : undefined}
           testID="report-period-button"
         >
           <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }} testID="report-period">
             {p.title}
+            {grain === 'month' ? ' ˅' : ''}
           </Text>
           {p.subtitle ? <Text style={styles.rowSub}>{p.subtitle}</Text> : null}
         </Pressable>
@@ -258,6 +261,16 @@ export default function Reports() {
         </View>
       ) : null}
       {grain === 'month' && <MonthList current={p.from} onPick={(m) => go('month', m)} />}
+      {pickingMonth && (
+        <MonthSheet
+          current={p.from}
+          onClose={() => setPickingMonth(false)}
+          onPick={(m) => {
+            setPickingMonth(false);
+            go('month', m);
+          }}
+        />
+      )}
       {picking && (
         <RangeSheet
           value={range}
@@ -323,13 +336,22 @@ function CompareBox({ onPress, children, testID, first }: { onPress?: () => void
   );
 }
 
-function NarposCompare({ label, cur, n }: { label: string; cur: Kurus; n: NarposMonth }) {
+/**
+ * A month from the old app. While the month runs there is no diff: the old
+ * app only has whole months, and a few days against a whole month says nothing
+ * (kullanıcı 2027-01-02).
+ */
+function NarposCompare({ label, cur, n, running }: { label: string; cur: Kurus; n: NarposMonth; running?: boolean }) {
   return (
     <>
-      <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted }}>{label}</Text>
+      <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted, paddingRight: 14 }}>{label}</Text>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
         <Text style={{ fontSize: 18, fontWeight: '800', color: '#fff' }}>{formatTL(n.revenue)}</Text>
-        <Diff cur={cur} prev={n.revenue} money onDark />
+        {running ? (
+          <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted, flexShrink: 1, textAlign: 'right' }}>ay bitince kıyaslanır</Text>
+        ) : (
+          <Diff cur={cur} prev={n.revenue} money onDark />
+        )}
       </View>
     </>
   );
@@ -485,14 +507,14 @@ function Report({
               <Diff cur={totals.revenue} prev={before.revenue} money onDark />
             </View>
           ) : narposPrev ? (
-            <NarposCompare label={`${monthTitle(p.prev.from)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={narposPrev} />
+            <NarposCompare label={`${monthTitle(p.prev.from)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={narposPrev} running={p.ongoing} />
           ) : (
             <Text style={{ fontSize: 14, fontWeight: '700', color: '#fff', marginTop: 4 }}>O dönemde kasa açılmamış, karşılaştıracak veri yok.</Text>
           )}
         </CompareBox>
         {lastYear && (
           <CompareBox testID="reports-last-year" onPress={() => go('month', lastYear.month)}>
-            <NarposCompare label={`Geçen yıl ${monthTitle(lastYear.month)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={lastYear} />
+            <NarposCompare label={`Geçen yıl ${monthTitle(lastYear.month)}, Narpos${p.ongoing ? ', ayın tamamı' : ''}`} cur={totals.revenue} n={lastYear} running={p.ongoing} />
           </CompareBox>
         )}
       </View>
@@ -999,7 +1021,8 @@ function BusyHours({ p, cur }: { p: Period; cur: ReportData }) {
 }
 
 /** Ay görünümünde aylar listesi (eski "Ay ay satışlar"): the last 12 months, newest first. */
-function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) {
+/** This system's months (ciro, sales) plus the Narpos months, oldest first. */
+function useMonthRows() {
   // Only ciro and sales counts: no lines (a year of tab_items made this slow,
   // 2026-12-27). The past months are final and read once per session.
   const { data } = useLive(
@@ -1021,10 +1044,77 @@ function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) 
     [],
     { key: 'months' },
   );
-  // Narpos dönemi (2027-01-02): the old app's months too, and year totals.
-  const months = allMonths(
-    data ? revenueSeries(data, 'month').map((m) => ({ key: m.key, revenue: m.totals.revenue, sales: m.totals.salesCount })) : [],
+  // Narpos dönemi (2027-01-02): the old app's months too.
+  return allMonths(data ? revenueSeries(data, 'month').map((m) => ({ key: m.key, revenue: m.totals.revenue, sales: m.totals.salesCount })) : []);
+}
+
+const MONTHS_SHORT = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+/** "478 bin ₺" for the month grid. */
+const compactTL = (k: Kurus) => (k >= 1_000_00 ? `${Math.round(k / 100_000).toLocaleString('tr-TR')} bin ₺` : formatTL(k));
+
+/** Ay başlığına dokununca (kullanıcı 2027-01-02): every month of every year with its ciro. */
+function MonthSheet({ current, onClose, onPick }: { current: Day; onClose(): void; onPick(m: Day): void }) {
+  const months = useMonthRows();
+  const today = todayIstanbul();
+  const [year, setYear] = useState(Number(current.slice(0, 4)));
+  const first = months.length ? Number(months[0]!.month.slice(0, 4)) : year;
+  const last = Number(today.slice(0, 4));
+  const byMonth = new Map(months.map((m) => [m.month, m]));
+  const total = months.filter((m) => m.month.startsWith(`${year}-`)).reduce((a, m) => a + m.revenue, 0);
+  const arrow = { width: 44, height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center' as const, justifyContent: 'center' as const };
+  return (
+    <Sheet title="Ay seç" onClose={onClose}>
+      <Text style={sheetStyles.sheetTitle}>Ay seç</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Pressable onPress={() => year > first && setYear(year - 1)} disabled={year <= first} accessibilityRole="button" accessibilityLabel="Önceki yıl" style={[arrow, year <= first && { opacity: 0.35 }]}>
+          <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }}>‹</Text>
+        </Pressable>
+        <View style={{ alignItems: 'center' }}>
+          <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text }} testID="month-sheet-year">{year}</Text>
+          <Text style={styles.rowSub}>{total > 0 ? `Yıl toplamı ${formatTL(total)}` : ' '}</Text>
+        </View>
+        <Pressable onPress={() => year < last && setYear(year + 1)} disabled={year >= last} accessibilityRole="button" accessibilityLabel="Sonraki yıl" style={[arrow, year >= last && { opacity: 0.35 }]}>
+          <Text style={{ fontSize: 22, fontWeight: '700', color: colors.text }}>›</Text>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {MONTHS_SHORT.map((name, i) => {
+          const key = `${year}-${String(i + 1).padStart(2, '0')}-01` as Day;
+          const row = byMonth.get(key);
+          const future = key > today;
+          const selected = key === current;
+          return (
+            <Pressable
+              key={key}
+              disabled={future}
+              onPress={() => onPick(key)}
+              accessibilityRole="button"
+              testID="month-cell"
+              style={{
+                width: '31%',
+                flexGrow: 1,
+                paddingVertical: 10,
+                paddingHorizontal: 8,
+                borderRadius: 12,
+                backgroundColor: selected ? colors.accent : colors.panel,
+                opacity: future ? 0.35 : 1,
+              }}
+            >
+              <Text style={{ fontSize: 14, fontWeight: '800', color: selected ? '#fff' : colors.text }}>{name}</Text>
+              <Text style={{ fontSize: 12, fontWeight: '700', color: selected ? '#fff' : row ? colors.text : colors.muted, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>
+                {row ? compactTL(row.revenue) : future ? ' ' : '—'}
+              </Text>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: selected ? '#fff' : colors.muted }}>{row?.source === 'narpos' ? 'Narpos' : key === monthStart(today) ? 'süren ay' : ' '}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </Sheet>
   );
+}
+
+function MonthList({ current, onPick }: { current: Day; onPick(m: Day): void }) {
+  const months = useMonthRows();
   const years = yearTotals(months);
   return (
     <>
