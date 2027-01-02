@@ -13,3 +13,5 @@ export * from './reports/periodStatement';
 export * from './reports/widget';
 export * from './reports/onAccount';
 export * from './reports/carried';
+export * from './reports/voids';
+export * from './reports/history';

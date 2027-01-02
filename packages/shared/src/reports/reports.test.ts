@@ -243,3 +243,12 @@ describe('unpaidSince (Bugün: açık hesaplara eklenen, henüz ciro değil)', (
     expect(unpaidSince(tabs, items, '2026-12-12T21:00:00Z')).toEqual({ amount: 43000 + 25000, items: 3, tabs: 2 });
   });
 });
+
+describe('voidDetails', () => {
+  it('lists what makes up the İptal total', async () => {
+    const { voidDetails } = await import('./voids');
+    const d = data();
+    expect(voidDetails(d).total).toBe(periodTotals(d).void);
+    expect(voidDetails(d).entries.map((e) => [e.tab.id, e.cancelled, e.amount])).toEqual([['t4', true, 21500], ['t3', false, 6500]]);
+  });
+});
