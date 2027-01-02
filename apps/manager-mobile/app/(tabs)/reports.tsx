@@ -345,7 +345,7 @@ function NarposCompare({ label, cur, n, running }: { label: string; cur: Kurus; 
   return (
     <>
       <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted, paddingRight: 14 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, columnGap: 8 }}>
         <Text style={{ fontSize: 18, fontWeight: '800', color: '#fff' }}>{formatTL(n.revenue)}</Text>
         {running ? (
           <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted, flexShrink: 1, textAlign: 'right' }}>ay bitince kıyaslanır</Text>
@@ -502,7 +502,7 @@ function Report({
         <CompareBox first testID="reports-compare" onPress={p.grain !== 'range' ? () => go(p.grain as 'day' | 'week' | 'month', p.prev.from) : undefined}>
           <Text style={{ fontSize: 12, fontWeight: '700', color: colors.forestMuted }}>{p.prevLabel}</Text>
           {hasPrev ? (
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, gap: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 4, columnGap: 8 }}>
               <Text style={{ fontSize: 18, fontWeight: '800', color: '#fff' }}>{formatTL(before.revenue)}</Text>
               <Diff cur={totals.revenue} prev={before.revenue} money onDark />
             </View>
@@ -686,17 +686,22 @@ function CiroSplitRows({ p, split, catalog }: { p: Period; split: CiroSplit; cat
   const row = { flexDirection: 'row', justifyContent: 'space-between', gap: 8 } as const;
   const label = { flex: 1, fontSize: 13, fontWeight: '700', color: colors.forestMuted } as const;
   const value = { fontSize: 14, fontWeight: '800', color: '#fff' } as const;
+  // One line; the tabs open on tap (kullanıcı 2027-01-02: a month can list many).
+  const [open, setOpen] = useState(false);
   return (
     <View style={{ marginTop: 12, gap: 6 }} testID="ciro-split">
       <View style={row}>
         <Text style={label}>{own}</Text>
         <Text style={value} testID="ciro-fresh">{formatTL(split.fresh)}</Text>
       </View>
-      <View style={row}>
-        <Text style={label}>Önceden açık kalan hesaplardan</Text>
+      <Pressable style={row} onPress={() => setOpen(!open)} accessibilityRole="button" testID="ciro-carried-toggle">
+        <Text style={label}>
+          Önceden açık kalan hesaplardan
+          <Text style={{ fontWeight: '600' }}>{` · ${split.tabs.length} hesap ${open ? '˄' : '˅'}`}</Text>
+        </Text>
         <Text style={value} testID="ciro-carried">{formatTL(split.carried)}</Text>
-      </View>
-      {split.tabs.map((t) => (
+      </Pressable>
+      {open && split.tabs.map((t) => (
         <Pressable
           key={t.tab.id}
           onPress={() => router.push(t.tab.status === 'open' ? `/tab/${t.tab.id}` : `/sale/${t.tab.id}`)}
